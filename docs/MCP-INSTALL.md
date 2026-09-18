@@ -19,10 +19,10 @@ cd ~/dev/computeruse2 && swift build -c release --product cu2-mcp
 ## 2. 注册 MCP
 
 ```bash
-claude mcp add cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp
+claude mcp add -s user cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp
 ```
 
-用户会看到一次权限弹窗，需要用户点允许。
+`-s user` 注册到用户级（写入 `~/.claude.json`），任何目录的 Claude Code 会话都能用；去掉它则只对当前项目生效。用户会看到一次权限弹窗，需要用户点允许。
 
 验证注册：
 
@@ -84,5 +84,5 @@ claude mcp list
 ## 卸载
 
 ```bash
-claude mcp remove cu2
+claude mcp remove -s user cu2
 ```
