@@ -267,6 +267,7 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 - Swift Debug 编译通过，25 个 XCTest 通过（含 MCP 服务器协议测试、无板子时工具干净报错、内嵌 UF2 魔数校验）。
 - `cu2-mcp` release 二进制经 stdio 走通 initialize → tools/list → cu2_status（正确报未找到）→ cu2_mouse_position → cu2_screenshot（800 px 缩放，116 KB）。
 - **cu2 MCP 已在本机 Claude Code 注册**（2026-09-18，用户级：`claude mcp add -s user cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp`，写入 `~/.claude.json`），`claude mcp list` 显示 `✔ Connected`。注意二进制路径指向 `.build/release/`，改代码后需重新 `swift build -c release --product cu2-mcp`，MCP 进程在下次会话启动时才会用新二进制。新会话中调 `cu2_status` 可验证工具已加载。
+- **新会话验证通过**（2026-09-18）：在 `~` 目录用 `claude -p "调用 cu2_status…" --allowedTools mcp__cu2__cu2_status` 起全新会话，工具被加载并返回"未找到 CU2 板子 / 串口列表：/dev/cu.Bluetooth-Incoming-Port, /dev/cu.debug-console"。证明用户级注册对任意目录生效、MCP 进程可被拉起、串口枚举工作；只差硬件。工具在 Claude Code 内的名字是 `mcp__cu2__cu2_*`。
 - 固件协议/动作模块主机单测通过（clang `-Wall -Wextra -Werror` + ASan/UBSan）。
 - 固件交叉编译通过：pico-sdk `2.1.1`（TinyUSB 子模块 `86ad6e5`）+ Arm GNU Toolchain 15.3.rel1（brew cask 需 sudo，改为 `pkgutil --expand-full` 解包到 `~/dev/toolchains/`），产物 `outputs/cu2_rp2040.uf2`，自有源码零警告。
 - **未完成**：UF2 烧录、设备枚举、真实键鼠输入、App 结果确认、cu2-mcp 与真实板子联调（`cu2_flash` 的卷消失/重枚举时序、`cu2_mouse_move_to` 的比例上下限）。板子与数据线到货情况未确认。
