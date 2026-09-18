@@ -1,4 +1,5 @@
 import XCTest
+import CU2Transport
 @testable import CU2MCP
 
 final class CU2ToolsTests: XCTestCase {
@@ -29,12 +30,12 @@ final class CU2ToolsTests: XCTestCase {
     }
 
     func testHardwareToolsFailCleanlyWithoutBoard() throws {
-        // 无板子时应返回 isError 的说明，而不是崩溃或挂起
+        // 无板子时应返回 isError 的说明，而不是崩溃或挂起。插着板子时跳过，避免单测向真实设备发指令。
+        try XCTSkipIf(!DeviceDiscovery.cu2Devices().isEmpty, "检测到 CU2 板子，跳过无硬件路径测试")
         let server = MCPServer(name: "t", version: "0", tools: CU2Tools().tools)
         for name in ["cu2_status", "cu2_release_all"] {
             let r = server.handle(message: ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name]])!
             let result = r["result"] as! [String: Any]
-            if FileManager.default.fileExists(atPath: "/dev/cu.usbmodem-cu2-test") { continue }
             let text = (result["content"] as! [[String: Any]])[0]["text"] as! String
             XCTAssertTrue(text.contains("未找到 CU2") || result["isError"] as? Bool == true, "\(name): \(text)")
         }
