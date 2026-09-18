@@ -199,7 +199,61 @@ let success = pasteboard.setString(text, forType: .string)
 
 Agent 在目标 Mac 上截图需相应屏幕录制权限；若未来使用辅助功能 API 读取界面，也需对应权限。USB 输入链路不等于自动获得截图或界面读取权限。
 
-## 9. 2026-09-18 开发进度
+## 9. 分发架构与 MCP 安装流程（2026-09-18 决定，§7 D 阶段实现）
+
+### 9.1 两个分发物，一个交付物
+
+板子只承载固件，Mac 上的 `cu2-mcp` 是纯软件；两者只靠串口协议（`ping` 回执中的 `proto` / `fw`）耦合，不靠分发耦合。最终交付物只有一个：**cu2-mcp（内嵌 UF2 + README）**，板子是通用配件，可买裸板。
+
+| | 板子固件 | cu2-mcp（Mac 可执行文件 / .app） |
+|---|---|---|
+| 内容 | 协议解析、HID 报告 | 串口发现、协议编码、剪贴板粘贴、截图、光标定位、MCP 工具、刷写助手 |
+| 更新频率 | 极低，协议稳定后基本不动 | 高：工具、工作流、Agent 侧改进 |
+| 分发 | 内嵌在 cu2-mcp 里，按需刷写 | GitHub release / brew / 源码 `swift build -c release` |
+| 兼容性 | `ping` 回 `proto`、`fw` | 启动时 `ping`，`proto` 不符则拒绝，`fw` 比内嵌旧则提示刷写 |
+| 权限 | 无（USB HID 输入零权限，这是用板子而非 CGEvent 的意义） | 截图需屏幕录制权限；读光标位置不需要 |
+
+### 9.2 板子插入后的实际行为
+
+- **正常插入**：枚举为 CDC 串口 + HID 键鼠，无磁盘、Finder 不弹窗、无任何 UI。用户看不到东西是正确的。
+- **按住 BOOT 插入**：U 盘模式，出现 `RPI-RP2` 卷，Finder 打开。仅用于刷写。
+- cu2-mcp 提供 `flash` 工具/子命令：检测 `/Volumes/RPI-RP2` → 拷入内嵌 UF2 → 等待重新枚举 → `ping` 确认版本。
+
+### 9.3 MCP 启动与连接
+
+cu2-mcp 是 stdio MCP 服务器，由客户端（Claude Code / Claude Desktop）按配置在启动时拉起，**不需要用户手动启动，也不需要监听 USB 插入事件**。服务器在第一次调用工具时才发现并打开板子；板子不在时工具返回"未找到 CU2 设备"，进程不退出。
+
+### 9.4 安装流程（README 的内容）
+
+安装 = 注册一次 MCP。两条路径：
+
+**A. 让 Agent 自己装（Claude Code）**：用户把 README 贴给 Agent 或 Agent 在项目里读到，Agent 执行：
+
+```sh
+cd ~/dev/computeruse2 && swift build -c release --product cu2-mcp
+claude mcp add cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp
+```
+
+用户在权限弹窗允许一次。**MCP 列表在会话启动时加载，注册后必须重启会话/客户端，当前会话里看不到新工具**——README 必须写明，否则 Agent 会误判安装失败。
+
+**B. 手动装（Claude Desktop 等无 shell 的客户端）**：用户把同样的命令路径写进 `claude_desktop_config.json` 后重启。
+
+README 只写可执行的命令和路径，不写原理。注册完成后 README 使命结束；之后 Agent 靠工具描述工作，不需要每次贴。
+
+### 9.5 Agent 使用时的分工
+
+MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
+
+- **观察**：cu2-mcp 自带 `screenshot`（需屏幕录制权限），或复用客户端已有的 computer-use MCP 截图，CU2 只管输入。
+- **定位**：当前鼠标是相对位移，Agent 从截图得到的坐标不能直接用。§7 D 实现时二选一：用 `CGEvent` 读当前光标位置算差值（无需权限），或推到角落归零后按比例移动。
+- **中文**：`paste_text` 工具 = `NSPasteboard` 写入 + `hotkey GUI+V`，Agent 不自己拼。
+- **工作流约束**（截图先确认焦点、发送键不硬编码 Enter、超时不重试点击）放在工具描述或 skill / CLAUDE.md 里，不放 README。
+
+### 9.6 计划的 MCP 工具面
+
+`cu2_status`（设备、固件、协议版本）、`cu2_flash`、`cu2_type`、`cu2_paste_text`、`cu2_key`、`cu2_hotkey`、`cu2_mouse_move`、`cu2_click`、`cu2_scroll`、`cu2_release_all`、`cu2_screenshot`（可选）。每个工具描述里写清 `completed` 不等于 App 已执行。
+
+## 10. 2026-09-18 开发进度
 
 已实现（代码层，无硬件证据）：
 
@@ -214,9 +268,9 @@ Agent 在目标 Mac 上截图需相应屏幕录制权限；若未来使用辅助
 - 固件交叉编译通过：pico-sdk `2.1.1`（TinyUSB 子模块 `86ad6e5`）+ Arm GNU Toolchain 15.3.rel1（brew cask 需 sudo，改为 `pkgutil --expand-full` 解包到 `~/dev/toolchains/`），产物 `outputs/cu2_rp2040.uf2`，自有源码零警告。
 - **未完成**：UF2 烧录、设备枚举、真实键鼠输入、App 结果确认。板子与数据线到货情况未确认。
 
-下一步：烧录 → `cu2ctl ping` → §7 B/C。
+下一步：烧录 → `cu2ctl ping` → §7 B/C → 按 §9 实现 cu2-mcp。
 
-## 10. 下一位开发者接手指令
+## 11. 下一位开发者接手指令
 
 在 `/Users/frankqin/dev/computeruse2` 实现 CU2 的 RP2040-Zero USB 原型；旧蓝牙原型保留原位，新 USB 项目不依赖它。先完成可复现固件构建、CDC+HID 复合设备、Swift 串口工具和显式键鼠测试入口。硬件到手后按 A→B→C 验证；暂不扩展中心服务、双机协调或完整 Agent 自动发送工作流。
 
