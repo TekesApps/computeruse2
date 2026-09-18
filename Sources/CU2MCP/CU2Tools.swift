@@ -76,22 +76,45 @@ public final class CU2Tools {
 
             Tool(name: "cu2_type",
                  description: "通过 USB 键盘输入英文/数字/标点文本（US 布局），\\n 变为 Enter。不支持中文，中文请用 cu2_paste_text。输入前先截图确认焦点在目标输入框。" + CU2Tools.completedNote,
-                 inputSchema: Tool.schema(["text": ["type": "string", "description": "要输入的 ASCII 文本"]], required: ["text"])) { [self] args in
+                 inputSchema: Tool.schema([
+                    "text": ["type": "string", "description": "要输入的 ASCII 文本"],
+                    "chars_per_second": ["type": "number", "description": "模拟打字速度，例如 8；0 或省略为固件默认（约 40 字/秒）"],
+                 ], required: ["text"])) { [self] args in
                 guard let text = args["text"] as? String, !text.isEmpty else { return .error("text 不能为空") }
-                try withSession { try $0.typeText(text) }
+                let cps = (args["chars_per_second"] as? Double) ?? Double(args["chars_per_second"] as? Int ?? 0)
+                if cps > 0 {
+                    let previous = InputSource.ensureASCIILayout()
+                    defer { InputSource.restore(previous) }
+                    for ch in text {
+                        try withSession { try $0.typeText(String(ch), ensureASCIIInputSource: false) }
+                        Thread.sleep(forTimeInterval: 1.0 / cps)
+                    }
+                } else {
+                    try withSession { try $0.typeText(text) }
+                }
                 return ToolResult(text: "已输入 \(text.count) 个字符。" + CU2Tools.completedNote)
             },
 
             Tool(name: "cu2_paste_text",
-                 description: "输入任意 Unicode 文本（含中文）：先写入 macOS 剪贴板，再通过 USB 键盘按 Command+V。会覆盖用户当前剪贴板内容。输入前先截图确认焦点在目标输入框。" + CU2Tools.completedNote,
-                 inputSchema: Tool.schema(["text": ["type": "string", "description": "要粘贴的文本"]], required: ["text"])) { [self] args in
+                 description: "输入任意 Unicode 文本（含中文）：先写入 macOS 剪贴板，再通过 USB 键盘按 Command+V。会覆盖用户当前剪贴板内容。输入前先截图确认焦点在目标输入框。chars_per_second>0 时按该速度分段粘贴，看起来像人在逐字打字（默认 0 = 一次贴完）。" + CU2Tools.completedNote,
+                 inputSchema: Tool.schema([
+                    "text": ["type": "string", "description": "要粘贴的文本"],
+                    "chars_per_second": ["type": "number", "description": "模拟打字速度，例如 6；0 或省略为一次贴完"],
+                 ], required: ["text"])) { [self] args in
                 guard let text = args["text"] as? String, !text.isEmpty else { return .error("text 不能为空") }
-                let pb = NSPasteboard.general
-                pb.clearContents()
-                guard pb.setString(text, forType: .string) else { return .error("写入剪贴板失败") }
-                Thread.sleep(forTimeInterval: 0.05)
-                try withSession { try $0.hotkey([.gui], KeyName("V")!) }
-                return ToolResult(text: "已写入剪贴板并发送 Command+V（\(text.count) 个字符）。" + CU2Tools.completedNote)
+                let cps = (args["chars_per_second"] as? Double) ?? Double(args["chars_per_second"] as? Int ?? 0)
+                let chunks: [String] = cps > 0 ? CU2Tools.chunk(text, charsPerChunk: 1) : [text]   // 逐字
+                for (i, piece) in chunks.enumerated() {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    guard pb.setString(piece, forType: .string) else { return .error("写入剪贴板失败") }
+                    Thread.sleep(forTimeInterval: 0.05)
+                    try withSession { try $0.hotkey([.gui], KeyName("V")!) }
+                    if cps > 0, i < chunks.count - 1 {
+                        Thread.sleep(forTimeInterval: Double(piece.count) / cps)
+                    }
+                }
+                return ToolResult(text: "已通过剪贴板粘贴 \(text.count) 个字符（\(chunks.count) 段）。" + CU2Tools.completedNote)
             },
 
             Tool(name: "cu2_key",
@@ -188,6 +211,18 @@ public final class CU2Tools {
     }
 
     // MARK: - 实现细节
+
+    /// 按字符数切段；标点后单独成段，让停顿落在自然位置。
+    static func chunk(_ text: String, charsPerChunk n: Int) -> [String] {
+        var out: [String] = []
+        var cur = ""
+        for ch in text {
+            cur.append(ch)
+            if cur.count >= n || "，。！？、；：,.!?;: \n".contains(ch) { out.append(cur); cur = "" }
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out
+    }
 
     private func intArg(_ args: [String: Any], _ key: String) -> Int {
         if let i = args[key] as? Int { return i }
