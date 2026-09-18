@@ -270,7 +270,16 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 - **新会话验证通过**（2026-09-18）：在 `~` 目录用 `claude -p "调用 cu2_status…" --allowedTools mcp__cu2__cu2_status` 起全新会话，工具被加载并返回"未找到 CU2 板子 / 串口列表：/dev/cu.Bluetooth-Incoming-Port, /dev/cu.debug-console"。证明用户级注册对任意目录生效、MCP 进程可被拉起、串口枚举工作；只差硬件。工具在 Claude Code 内的名字是 `mcp__cu2__cu2_*`。
 - 固件协议/动作模块主机单测通过（clang `-Wall -Wextra -Werror` + ASan/UBSan）。
 - 固件交叉编译通过：pico-sdk `2.1.1`（TinyUSB 子模块 `86ad6e5`）+ Arm GNU Toolchain 15.3.rel1（brew cask 需 sudo，改为 `pkgutil --expand-full` 解包到 `~/dev/toolchains/`），产物 `outputs/cu2_rp2040.uf2`，自有源码零警告。
-- **未完成**：UF2 烧录、设备枚举、真实键鼠输入、App 结果确认、cu2-mcp 与真实板子联调（`cu2_flash` 的卷消失/重枚举时序、`cu2_mouse_move_to` 的比例上下限）。板子与数据线到货情况未确认。
+### 2026-09-18 下午：硬件到货，真机验证
+
+板子为 Waveshare RP2040-Zero（`INFO_UF2.TXT`: UF2 Bootloader v3.0, Board-ID RPI-RP2），USB-C 数据线可用。
+
+- **§7 A 通过**：按住 BOOT 插入 → `cp outputs/cu2_rp2040.uf2 /Volumes/RPI-RP2/` → 卷 1 秒内消失 → 约 5 秒后枚举 `/dev/cu.usbmodem101`，`CAFE:4005`，厂商 `CU2`，序列号 `E66554A14BA16223`；`cu2ctl ping` 回 `accepted` + `completed{proto:1,fw:0.1.0,board:waveshare_rp2040_zero}`；`ioreg` 可见 IOHIDDevice "CU2 RP2040-Zero HID Bridge"。macOS 弹出 Keyboard Setup Assistant，用板子发 `Z`、`SLASH` 完成识别为 ANSI——这是第一次确认 HID 按键被系统接收。
+- **§7 B 通过**：TextEdit 空文件，`cu2ctl type` 三行（大小写/数字/全部 ASCII 标点/连续 `bbb`）+ `key ENTER` + `hotkey GUI+S`，读回文件逐字正确。两个发现：(1) 用户输入法是简体拼音时 `aaa`→`啊啊啊`、`and`→`爱你的`、空格被选词吃掉——**`type` 前必须切到 ABC 布局**，已在 `CU2Transport/InputSource.swift` 用 TIS API 实现（`typeText` 默认切 ABC、打完恢复，无需权限）；(2) TextEdit 自动首字母大写把 `hello`→`Hello`，App 会改写输入，截图核对不可省。中文 + emoji 走 `pbcopy`（需 `LANG=en_US.UTF-8`，否则乱码）+ `hotkey GUI+V` 逐字正确。
+- **§7 C 通过（相对移动/点击/滚轮）**：`cu2_mouse_move` 前后读 CGEvent 光标坐标验证方向与叠加正确，滚轮回执正常。**发现指针加速问题**：固件按 127 单位/报告、8 ms 发送，等效速度触发 macOS 最大加速，实测单条 `dx=100` 走 1268 点；逐级测量 1→0、2→1、4→4、8→11、16→42、32→167、64→688 点。临时方案：`CU2Session.moveMouseSmooth` 每条指令 ≤4 单位，`cu2_mouse_move_to` 闭环改用它后 4–6 轮即可到 ±1 点。**固件待改**：`mouse_move` 拆分步长从 127 改为 ≤4（或加 `step` 参数），需重刷。未测：`release_all` 取消中途动作、断线重连不重放。
+- **§7 D 通过（真实 App 端到端）**：微信。(1) 用户告知对方后，`cu2_paste_text` + `cu2_key ENTER` 向朋友发送一条中文消息，截图确认气泡出现；(2) **全自主流程**：`cu2_mouse_move_to` 定位侧栏"文件传输助手" → 截图核对光标（`screencapture -C` 含光标）→ `cu2_click` → 截图确认切换 → 定位输入框 → 点击 → `cu2_paste_text`（含 emoji）→ `cu2_key ENTER` → 截图确认 14:08 消息出现。微信中 Enter 即发送（用户确认，其他 App 不可假设）。
+- 小问题：`SerialPort` 打开后 `tcflush` 把固件的 `ready` 事件冲掉了，不影响功能，待改为打开后读取并记录。
+- **未完成**：固件步长修改与重刷；`cu2_flash` 工具未在真机上跑过（本次用 `cp` 手动刷写，时序已验证：卷 1 秒消失、5 秒内重枚举，工具的 10 s / 15 s 等待足够）；`release_all` 取消与断线重连测试。
 
 下一步：烧录（可直接用 `cu2_flash`）→ `cu2ctl ping` / `cu2_status` → §7 B/C → 用 cu2-mcp 在空白 TextEdit 做 `cu2_paste_text` 中文验证。
 

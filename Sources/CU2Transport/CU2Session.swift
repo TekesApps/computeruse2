@@ -64,7 +64,10 @@ public final class CU2Session {
     }
 
     /// 输入英文文本；`\n` 拆成 ENTER，其他字符经 US 布局映射。每 64 个按键一条指令。
-    public func typeText(_ text: String) throws {
+    /// `ensureASCIIInputSource` 为 true 时先把系统输入源切到 ABC 布局（中文输入法会把按键变成拼音候选），打完恢复。
+    public func typeText(_ text: String, ensureASCIIInputSource: Bool = true) throws {
+        let previous = ensureASCIIInputSource ? InputSource.ensureASCIILayout() : nil
+        defer { InputSource.restore(previous) }
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         for (i, segment) in lines.enumerated() {
             if !segment.isEmpty {
@@ -91,6 +94,18 @@ public final class CU2Session {
         let limit = CU2Protocol.moveMax
         while rx != 0 || ry != 0 {
             let sx = max(-limit, min(limit, rx)), sy = max(-limit, min(limit, ry))
+            try run(.mouseMove(dx: sx, dy: sy))
+            rx -= sx; ry -= sy
+        }
+    }
+
+    /// 慢速相对移动：每条指令 ≤ step 单位。macOS 指针加速在每报告 ≤4 单位时接近 1:1，
+    /// 固件当前按 127/报告拆分会触发最大加速（实测 100 单位 → 1268 点）。固件改小步长前用此方法定位。
+    public func moveMouseSmooth(dx: Int, dy: Int, step: Int = 4) throws {
+        var rx = dx, ry = dy
+        let s = max(1, min(127, step))
+        while rx != 0 || ry != 0 {
+            let sx = max(-s, min(s, rx)), sy = max(-s, min(s, ry))
             try run(.mouseMove(dx: sx, dy: sy))
             rx -= sx; ry -= sy
         }

@@ -218,11 +218,11 @@ public final class CU2Tools {
             if abs(ex) <= Double(tolerance) && abs(ey) <= Double(tolerance) {
                 return ToolResult(text: "已到达 (\(Int(p.x)),\(Int(p.y)))，目标 (\(x),\(y))，\(iteration) 轮修正。")
             }
-            // 每轮最多移动 400 单位，避免大加速导致失控
+            // 每轮最多移动 400 单位；用 ≤4 单位/指令的慢速移动避开 macOS 指针加速
             let ux = max(-400, min(400, Int((ex / ratio).rounded())))
             let uy = max(-400, min(400, Int((ey / ratio).rounded())))
             if ux == 0 && uy == 0 { break }
-            try withSession { try $0.moveMouse(dx: ux, dy: uy) }
+            try withSession { try $0.moveMouseSmooth(dx: ux, dy: uy) }
             Thread.sleep(forTimeInterval: 0.08)
             let q = CU2Tools.cursorPosition()
             let movedPx = hypot(q.x - p.x, q.y - p.y)
