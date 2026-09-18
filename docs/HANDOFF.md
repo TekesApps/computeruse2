@@ -260,15 +260,17 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 - `docs/cu2-protocol.md`：协议 v1 定稿（帧格式、指令、回执、错误码、执行语义、超时策略）。
 - `firmware/cu2-rp2040/`：`main.c`（主循环/队列/取消/TinyUSB 回调）、`usb_descriptors.c`（CDC+HID 复合，VID `0xCAFE` PID `0x4005`，序列号 = Flash 唯一 ID）、`tusb_config.h`、`cu2_protocol.c`（JSON 解析/回执/行缓冲/重复 ID）、`cu2_keys.c`（键名表）、`cu2_actions.c`（指令 → HID 报告步骤与时序）、`host-test/test_protocol.c`。HID 采用单接口双 Report ID（TinyUSB hid_composite 方式），Report ID 由 `tud_hid_*_report()` 第一个参数传入，不放在负载里。
 - `Sources/CU2Protocol`、`Sources/CU2Transport`、`Sources/cu2ctl`：见 README 表格。
-- `scripts/test-firmware-host.sh`、`scripts/build-firmware.sh`（Pico SDK 锁定 `2.1.1`，自动 clone 到 `work/pico-sdk`）。
+- `scripts/test-firmware-host.sh`、`scripts/build-firmware.sh`（Pico SDK 锁定 `2.1.1`，自动 clone 到 `work/pico-sdk`；同时把 UF2 复制到 `Sources/CU2MCP/Resources/` 供 cu2-mcp 内嵌）。
+- `Sources/CU2MCP`（`MCPServer.swift` 手写 JSON-RPC/stdio，`CU2Tools.swift` 工具集）+ `Sources/cu2-mcp`：按 §9.6 实现 13 个工具，多出 `cu2_mouse_position`、`cu2_mouse_move_to`（§9.5 定位方案选了"读 CGEvent 光标位置算差值"的闭环版，比例逐轮估计，未经硬件调参）。`cu2_flash` 从资源包读 UF2 → 写 `/Volumes/RPI-RP2` → 等卷消失 → 等 CDC 枚举 → ping。截图走 `screencapture` + CoreGraphics 缩放，回文本里给出图片坐标到屏幕坐标的换算系数。安装流程见 `docs/MCP-INSTALL.md`。
 
 验证记录：
-- Swift Debug 编译通过，15 个 XCTest 通过。
+- Swift Debug 编译通过，25 个 XCTest 通过（含 MCP 服务器协议测试、无板子时工具干净报错、内嵌 UF2 魔数校验）。
+- `cu2-mcp` release 二进制经 stdio 走通 initialize → tools/list → cu2_status（正确报未找到）→ cu2_mouse_position → cu2_screenshot（800 px 缩放，116 KB）。
 - 固件协议/动作模块主机单测通过（clang `-Wall -Wextra -Werror` + ASan/UBSan）。
 - 固件交叉编译通过：pico-sdk `2.1.1`（TinyUSB 子模块 `86ad6e5`）+ Arm GNU Toolchain 15.3.rel1（brew cask 需 sudo，改为 `pkgutil --expand-full` 解包到 `~/dev/toolchains/`），产物 `outputs/cu2_rp2040.uf2`，自有源码零警告。
-- **未完成**：UF2 烧录、设备枚举、真实键鼠输入、App 结果确认。板子与数据线到货情况未确认。
+- **未完成**：UF2 烧录、设备枚举、真实键鼠输入、App 结果确认、cu2-mcp 与真实板子联调（`cu2_flash` 的卷消失/重枚举时序、`cu2_mouse_move_to` 的比例上下限）。板子与数据线到货情况未确认。
 
-下一步：烧录 → `cu2ctl ping` → §7 B/C → 按 §9 实现 cu2-mcp。
+下一步：烧录（可直接用 `cu2_flash`）→ `cu2ctl ping` / `cu2_status` → §7 B/C → 用 cu2-mcp 在空白 TextEdit 做 `cu2_paste_text` 中文验证。
 
 ## 11. 下一位开发者接手指令
 

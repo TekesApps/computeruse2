@@ -41,5 +41,6 @@ cmake -S "$FW" -B "$BUILD" $GEN -DCMAKE_BUILD_TYPE=Release -DPICO_BOARD=waveshar
 cmake --build "$BUILD" --parallel
 mkdir -p "$ROOT/outputs"
 cp "$BUILD/cu2_rp2040.uf2" "$ROOT/outputs/cu2_rp2040.uf2"
+cp "$BUILD/cu2_rp2040.uf2" "$ROOT/Sources/CU2MCP/Resources/cu2_rp2040.uf2"   # cu2-mcp 内嵌固件，随源码提交
 echo "UF2: $ROOT/outputs/cu2_rp2040.uf2"
 echo "烧录：按住 BOOT 插入 USB → 出现 RPI-RP2 卷 → 复制该 UF2 到卷中 → 板子自动重启并枚举。"

@@ -1,7 +1,5 @@
 # 安装 CU2 MCP（给 Agent 的操作说明）
 
-> **状态：`cu2-mcp` 尚未实现**（见 HANDOFF §9 / §10）。本文是它建成后的安装流程，现在执行第 2 步会因为没有 `cu2-mcp` 产品而失败。实现完成后删除这段提示。
-
 你是运行在这台 Mac 上的 Agent（Claude Code）。按顺序执行下面的命令，每步只做一件事。遇到失败停下来把输出告诉用户，不要自行改路径或跳过步骤。
 
 ## 0. 前提
@@ -55,6 +53,10 @@ claude mcp list
 
 正常插入（不按 BOOT）的板子不会弹 Finder、没有任何窗口，这是对的。
 
+工具一览：`cu2_status` `cu2_flash` `cu2_type` `cu2_paste_text` `cu2_key` `cu2_hotkey` `cu2_mouse_position` `cu2_mouse_move` `cu2_mouse_move_to`（实验性闭环定位） `cu2_click` `cu2_scroll` `cu2_release_all` `cu2_screenshot`。服务器的 `instructions` 里已写明使用约束，客户端会把它交给 Agent。
+
+截图需要**屏幕录制**权限：系统设置 → 隐私与安全性 → 屏幕录制，给运行 MCP 的客户端（Claude Code 所在的终端 / Claude Desktop）打开。未授权时截图只有壁纸没有窗口。
+
 ## 6. 安全的第一次输入测试
 
 先让用户打开一个**空白的 TextEdit 窗口**并把焦点放在里面，再调 `cu2_type` 输入 `hello`。截图确认文字出现在 TextEdit 里、没有重复或丢字。不要在聊天软件、终端或任何会产生真实副作用的窗口里测试。
@@ -73,7 +75,7 @@ claude mcp list
 
 | 现象 | 处理 |
 |---|---|
-| `swift build` 报找不到产品 `cu2-mcp` | cu2-mcp 还没实现，见文件顶部提示 |
+| `swift build` 报错 | 确认 `swift --version` ≥ 6.0（Xcode 16+ 的 CLT），把完整输出给用户 |
 | `claude mcp add` 后工具不出现 | 没重启会话，回第 3 步 |
 | `cu2_status` 一直"未找到设备" | 检查数据线是否支持数据传输（纯充电线不行）；`cu2ctl list` 看串口里有没有 `[CU2]` 行；裸板需先第 5 步刷写 |
 | `cu2_status` 报协议版本不匹配 | 固件太旧，走第 5 步重新刷写 |
