@@ -164,12 +164,18 @@ public final class CU2Tools {
             },
 
             Tool(name: "cu2_mouse_move_to",
-                 description: "【实验性】把光标移到屏幕坐标 (x,y)：反复读取光标位置并发送相对位移做闭环修正。坐标原点左上，与截图一致。到达后不点击。",
+                 description: "把光标移到屏幕坐标 (x,y)：默认沿一条带缓动和轻微抖动的曲线移动（更可靠地触发沿途 hover、避免匀速直线），并读光标做闭环修正落点。坐标原点左上，与截图一致。straight=true 走直线。到达后不点击。",
                  inputSchema: Tool.schema([
                     "x": ["type": "integer"], "y": ["type": "integer"],
                     "tolerance": ["type": "integer", "description": "允许误差（点），默认 2"],
+                    "straight": ["type": "boolean", "description": "true = 走直线，不走曲线；默认 false"],
+                    "jitter": ["type": "number", "description": "中间点像素抖动幅度，默认 1.5，0 为不抖"],
                  ], required: ["x", "y"])) { [self] args in
-                try moveTo(x: intArg(args, "x"), y: intArg(args, "y"), tolerance: max(1, args["tolerance"] as? Int ?? 2))
+                let straight = (args["straight"] as? Bool) ?? false
+                let jitter = (args["jitter"] as? Double) ?? Double(args["jitter"] as? Int ?? -1)
+                return try moveTo(x: intArg(args, "x"), y: intArg(args, "y"),
+                                  tolerance: max(1, args["tolerance"] as? Int ?? 2),
+                                  curved: !straight, jitter: jitter < 0 ? 1.5 : jitter)
             },
 
             Tool(name: "cu2_click",
@@ -266,32 +272,53 @@ public final class CU2Tools {
         CGEvent(source: nil)?.location ?? .zero
     }
 
-    /// 闭环定位：每轮读光标、按估计的"点/位移单位"比例发送位移，再修正。macOS 指针加速使比例随速度变化，因此逐轮估计。
-    private func moveTo(x: Int, y: Int, tolerance: Int) throws -> ToolResult {
-        var ratio = 1.0   // 每单位位移对应的点数
-        var trace: [String] = []
-        for iteration in 0..<12 {
-            let p = CU2Tools.cursorPosition()
-            let ex = Double(x) - p.x, ey = Double(y) - p.y
-            if abs(ex) <= Double(tolerance) && abs(ey) <= Double(tolerance) {
-                return ToolResult(text: "已到达 (\(Int(p.x)),\(Int(p.y)))，目标 (\(x),\(y))，\(iteration) 轮修正。")
-            }
-            // 每轮最多移动 400 单位；用 ≤4 单位/指令的慢速移动避开 macOS 指针加速
-            let ux = max(-400, min(400, Int((ex / ratio).rounded())))
-            let uy = max(-400, min(400, Int((ey / ratio).rounded())))
-            if ux == 0 && uy == 0 { break }
-            try withSession { s in
-                if s.firmwareChunksMouseMoves { try s.moveMouse(dx: ux, dy: uy) } else { try s.moveMouseSmooth(dx: ux, dy: uy) }
-            }
-            Thread.sleep(forTimeInterval: 0.08)
-            let q = CU2Tools.cursorPosition()
-            let movedPx = hypot(q.x - p.x, q.y - p.y)
-            let sentUnits = hypot(Double(ux), Double(uy))
-            if sentUnits > 0, movedPx > 0.5 { ratio = max(0.2, min(8, movedPx / sentUnits)) }
-            trace.append("#\(iteration): 发 (\(ux),\(uy)) 光标 (\(Int(p.x)),\(Int(p.y)))→(\(Int(q.x)),\(Int(q.y))) ratio=\(String(format: "%.2f", ratio))")
+    /// 闭环定位：默认沿一条贝塞尔曲线经过若干路点（两端更慢），每段读光标、按估计的"点/位移单位"比例
+    /// 发送相对位移修正。macOS 指针加速使比例随速度变化，逐轮估计。curved=false 时直奔目标。
+    /// 曲线用于提高 hover 触发可靠性与移动真实度，不针对任何机器人检测。
+    private func moveTo(x: Int, y: Int, tolerance: Int, curved: Bool, jitter: Double) throws -> ToolResult {
+        let target = CGPoint(x: Double(x), y: Double(y))
+        let start = CU2Tools.cursorPosition()
+        let dist = hypot(target.x - start.x, target.y - start.y)
+
+        var rng = SystemRandomNumberGenerator()
+        let path: [CGPoint]
+        if curved && dist >= 25 {
+            let steps = max(4, min(24, Int(dist / 40)))
+            path = MousePath.waypoints(from: start, to: target, steps: steps, jitter: jitter, using: &rng)
+        } else {
+            path = [target]   // 太近或指定直线：单段直奔
         }
+
+        var ratio = 1.0   // 每单位位移对应的点数
+        for (idx, wp) in path.enumerated() {
+            let isLast = idx == path.count - 1
+            let tol = isLast ? Double(tolerance) : max(8.0, Double(tolerance))
+            let maxIter = isLast ? 8 : 3
+            for _ in 0..<maxIter {
+                let p = CU2Tools.cursorPosition()
+                let ex = wp.x - p.x, ey = wp.y - p.y
+                if abs(ex) <= tol && abs(ey) <= tol { break }
+                let ux = max(-400, min(400, Int((ex / ratio).rounded())))
+                let uy = max(-400, min(400, Int((ey / ratio).rounded())))
+                if ux == 0 && uy == 0 { break }
+                try withSession { s in
+                    if s.firmwareChunksMouseMoves { try s.moveMouse(dx: ux, dy: uy) } else { try s.moveMouseSmooth(dx: ux, dy: uy) }
+                }
+                // 收尾放慢，配合两端更密的路点形成变速
+                Thread.sleep(forTimeInterval: isLast ? 0.05 : 0.03)
+                let q = CU2Tools.cursorPosition()
+                let movedPx = hypot(q.x - p.x, q.y - p.y)
+                let sentUnits = hypot(Double(ux), Double(uy))
+                if sentUnits > 0, movedPx > 0.5 { ratio = max(0.2, min(8, movedPx / sentUnits)) }
+            }
+        }
+
         let p = CU2Tools.cursorPosition()
-        return .error("未能在限定轮数内到达 (\(x),\(y))，当前 (\(Int(p.x)),\(Int(p.y)))。\n" + trace.joined(separator: "\n"))
+        if abs(p.x - target.x) <= Double(tolerance) && abs(p.y - target.y) <= Double(tolerance) {
+            let kind = (curved && dist >= 25) ? "曲线 \(path.count) 段" : "直线"
+            return ToolResult(text: "已到达 (\(Int(p.x)),\(Int(p.y)))，目标 (\(x),\(y))，\(kind)。")
+        }
+        return .error("未能到达 (\(x),\(y))，当前 (\(Int(p.x)),\(Int(p.y)))。可传 straight:true 或调大 tolerance 重试。")
     }
 
     // MARK: - 固件刷写
