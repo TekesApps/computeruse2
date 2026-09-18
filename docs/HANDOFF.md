@@ -287,8 +287,8 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 - **`cu2_flash` 首次真机验证通过**：用户按住 BOOT + 点 RESET 进入 RPI-RP2 → 工具写入 → 卷消失 → 重枚举 → ping 回 `fw=0.2.0`，全程无需人工干预、无需再按 RESET。
 - 鼠标：单条 `dx=100` → 81 点，`dy=-300` → 245 点（比例 ≈ 0.8，此前 12.7×）。
 - `ioreg` 读到 IOHIDDevice `CountryCode = 33`，本机未再弹键盘设置助理。**"未见过本板的 Mac 第一次插不弹助理"仍待在另一台机器验证**（本机已记住该键盘，且 macOS 26 的记录位置不在 `com.apple.keyboardtype`）。
-- **`ready` 事件是否已能收到尚未验证**：串口被本会话的 cu2-mcp 进程独占（TIOCEXCL），`cu2ctl` 打不开；下个会话 `cu2_status` 会显示"ready 事件：已收到/未收到"。
-- 注意：同一时刻只能有一个控制端打开串口；MCP 服务器一旦连上板子会一直持有，此时 `cu2ctl` 报 Resource busy 是预期行为。
+- **`ready` 事件已验证收到**：结束占用串口的旧 cu2-mcp 进程后，`claude -p` 新会话 `cu2_status` 返回 `ready 事件：已收到`（fw 0.2.0）。
+- 注意：同一时刻只能有一个控制端打开串口；MCP 服务器一旦连上板子会一直持有，此时 `cu2ctl` 报 Resource busy 是预期行为。实测曾同时存在两个 cu2-mcp 进程（多个 Claude Code 会话各拉一个），后连的会报"连接失败 Resource busy"——排查"找到板子但连不上"时先 `pgrep -fl cu2-mcp`。
 - **未完成**：`release_all` 取消中途动作、断线重连不重放的实测。
 
 下一步：烧录（可直接用 `cu2_flash`）→ `cu2ctl ping` / `cu2_status` → §7 B/C → 用 cu2-mcp 在空白 TextEdit 做 `cu2_paste_text` 中文验证。
