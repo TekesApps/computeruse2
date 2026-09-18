@@ -1,0 +1,223 @@
+# Computer Use 2（CU2）USB 方案 Handoff
+
+更新日期：2026-09-18
+
+## 1. 目标与已确定的方向
+
+使用 **微雪 Waveshare RP2040-Zero 无排针版**，配一根**支持数据传输的 USB-C 对 USB-C 线**，实现 Agent 通过 USB 控制同一台 Mac 的键盘与鼠标。
+
+Agent 运行在目标 Mac 上：它观察屏幕、理解任务、决定动作；开发板只接收明确动作指令，转换成标准 USB HID 键盘/鼠标报告，并通过同一条 USB 连接发回 Mac。
+
+这是本项目所称的 **Computer Use 2 / CU2**。当前优先跑通 USB 输入链路，Agent、中文流程和截图集成后续再细化。不要把历史讨论中的双机、蓝牙或中心协调服务作为本阶段必要组件。
+
+## 2. 硬件
+
+- Waveshare RP2040-Zero 无排针版 × 1。
+- 支持数据传输的 USB-C 对 USB-C 线 × 1；仅充电线不可用。
+- 一台目标 Mac，运行控制程序并连接上述开发板。
+
+不需要焊排针，不需要额外按键电路、外接电源、第二台电脑或无线模块。普通 USB 转串口板不能替代这个可编程原生 USB 开发板。
+
+官方页面：
+- 国内商城：https://www.waveshare.net/shop/RP2040-Zero.htm
+- 国际商城：https://www.waveshare.com/product/rp2040-zero.htm
+- 开发资料：https://www.waveshare.com/wiki/RP2040-Zero
+
+型号确认后按厂商文档选择对应板级配置；不要误用 RP2040-PiZero。本文不代表当前库存、价格或硬件已到货。
+
+## 3. 架构
+
+```text
+同一台目标 Mac
+┌────────────────────────────────────────────────────┐
+│ Agent / CU2 控制程序                                 │
+│   ├─ 截图：观察界面，确认焦点与结果                    │
+│   ├─ 剪贴板 API：准备完整 Unicode 文本                 │
+│   └─ USB CDC 串口：发送明确动作指令                    │
+│                │                                    │
+│                │ 同一根 USB 数据线                   │
+│                ▼                                    │
+│       RP2040-Zero 固件                               │
+│       CDC 收指令 → 校验/排队 → USB HID 键鼠报告         │
+│                │                                    │
+│                ▼                                    │
+│       macOS 输入系统 → 当前目标 App                   │
+└────────────────────────────────────────────────────┘
+```
+
+固件将板子枚举为 USB 复合设备：CDC ACM 串口 + HID 键盘 + HID 鼠标。CDC 与 HID 是同一台 USB 设备的不同接口；不需要两根 USB 线，也不需要开发板充当 USB Host。
+
+## 4. 新项目位置、复用范围与已取得证据
+
+**USB 方案唯一项目根目录：`/Users/frankqin/dev/computeruse2`。**
+
+本文是主交接文档，位于新项目的 `docs/HANDOFF.md`。以后 USB 方案全部源码、固件、协议、脚本、测试、文档和输出均放在新项目内，不再往旧蓝牙项目中添加 USB 功能。
+
+### 已提取到新项目，可直接复用
+
+| 文件 | 能复用什么 | 边界 |
+|---|---|---|
+| `Sources/HIDKeyboard/KeyboardReport.swift` | US 布局英文/数字/标点映射、Shift、8 字节报告、按下后释放 | 不含串口、USB 传输、CJK 或独立快捷键 API |
+| 同文件的 `reportMap` | 键盘报告布局参考 | 声明 Report ID 1；USB 固件必须和自己的描述符及 TinyUSB API 对齐，不可直接当 USB 包发送 |
+| `Tests/HIDKeyboardTests/KeyboardReportTests.swift` | 3 个编码回归测试 | 不证明设备枚举、USB 发送或 App 实际结果 |
+
+采用独立复制而非符号链接：新项目不依赖旧目录，可单独 `swift test`。旧副本保留，避免破坏已验证的蓝牙实验。
+
+### 可参考，但不能原样接入
+
+- 旧 `main.swift` 的 AppKit 窗口、文字框、按钮、诊断日志布局可参考；它直接依赖 BluetoothKeyboard，需要在新项目重建或解耦后才能用于 USB。当前没有把它当作可运行的 USB UI 搬过来。
+- 旧构建脚本可参考打包与签名方式，但应用名、可执行文件、bundle ID、路径需改为 CU2；蓝牙用途声明不能沿用为 USB 必需权限。
+- 旧发送队列的节奏、按键释放和背压思路可参考；CDC 回执和 USB 完成回调需重新实现。
+
+### 不迁移、不作为 USB 依赖
+
+- `BluetoothKeyboard.swift`：CoreBluetooth、GATT 服务、广播、配对、订阅及 BLE 回调。
+- 蓝牙专用 Info.plist 权限、旧 Agent Keyboard.app、旧蓝牙运行日志。
+- 本阶段不需要第二台控制 Mac、蓝牙或中心协调服务。
+
+### 待开发
+
+RP2040 固件、CDC+HID 复合描述符、串口通信、命令/回执协议、快捷键与鼠标、USB 测试 GUI、Agent 接口及截图集成。
+
+### 旧蓝牙工程与历史证据
+
+旧蓝牙工程目录（仅历史参考）：
+`/Users/frankqin/Documents/Codex/2026-09-16/you`
+
+现有工程为 Swift Package，产品名 `AgentKeyboard`，原生窗口使用 AppKit，蓝牙使用 CoreBluetooth：
+
+- `Package.swift`：Swift Package 配置。
+- `Sources/HIDKeyboard/KeyboardReport.swift`：英文/数字/标点的 HID 报告编码与键盘描述符。
+- `Sources/AgentKeyboard/BluetoothKeyboard.swift`：BLE HID 服务、发送队列与状态。
+- `Sources/AgentKeyboard/main.swift`：原生测试窗口。
+- `Tests/HIDKeyboardTests/KeyboardReportTests.swift`：键盘编码测试。
+- `scripts/build-app.sh`：Release 构建、打包、ad-hoc 签名。
+- `outputs/Agent Keyboard.app`：历史构建产物，继续使用前应重新核验。
+
+2026-09-16 的历史证据：
+- Swift Debug/Release 编译通过，3 个 XCTest 测试通过。
+- BLE 广播改用短 UUID `1812` 后，用户明确反馈 **iPhone 收到了文字**。
+- iPhone 显示的是 Mac 的名称，而非 `Agent Keyboard`。
+- 只证明蓝牙键盘实际输入链路成功；没有证明 USB、鼠标、CJK 输入或完整 Agent 工作流可用。
+
+USB 固件、USB 控制端与 Agent 工具接口尚未在本任务中实现。不要把蓝牙原型写成 USB 已完成。继续开发前先检查新项目当前文件、是否存在 Git 仓库及已有修改；旧蓝牙工程保留原位。
+
+## 5. 开发技术与目录建议
+
+板端：**C/C++ + Raspberry Pi Pico SDK + TinyUSB**。
+Mac 端：**Swift**，在 computeruse2 新项目中增加 USB 通信与测试入口。
+
+新项目中的目录安排（除已提取编码库外，其余为后续实现位置）：
+
+```text
+firmware/cu2-rp2040/       板级配置、USB 描述符、协议解析、动作执行
+Sources/CU2Protocol/      消息模型与编码、错误类型
+Sources/CU2Transport/     串口发现、连接、收发、超时与断线处理
+docs/cu2-protocol.md      两端共同遵循的协议
+```
+
+优先从 TinyUSB 的 HID composite 示例起步，加入 CDC 接口。不要把含大容量存储等其他接口的示例原样作为最终设备配置。
+
+参考：
+- https://docs.tinyusb.org/en/latest/examples/device/hid_composite.html
+- https://www.raspberrypi.com/documentation/pico-sdk/runtime.html
+
+注意：使用自定义 TinyUSB device 配置时，CDC 应由同一套 USB 描述符与任务循环管理，避免与 SDK 默认 USB stdio 重复管理 USB 栈。锁定 SDK/TinyUSB 版本，记录可复现构建命令。
+
+## 6. 最小指令协议（提案，实施时定稿）
+
+第一版可以采用换行分隔的 UTF-8 JSON，每条指令有唯一 ID 和协议版本。设置消息长度、队列长度和动作持续时间上限，正确处理串口分包/合包与非法输入。
+
+```json
+{"v":1,"id":"1","op":"ping"}
+{"v":1,"id":"2","op":"key","key":"ENTER"}
+{"v":1,"id":"3","op":"hotkey","modifiers":["GUI"],"key":"V"}
+{"v":1,"id":"4","op":"mouse_move","dx":20,"dy":-10}
+{"v":1,"id":"5","op":"mouse_click","button":"left"}
+{"v":1,"id":"6","op":"mouse_scroll","dy":-1}
+{"v":1,"id":"7","op":"release_all"}
+```
+
+`GUI` 对应 Mac 的 Command 键。回执必须带相同 ID，并区分：
+- `accepted`：指令已校验并入队。
+- `completed`：动作序列及释放报告已完成 USB 传输；具体完成判定需在协议中定义。
+- `error`：含可处理的错误码。
+
+`completed` **不表示 App 已执行成功，更不表示消息已发送成功**。上层需单独观察结果。
+
+基本要求：
+- 快捷键、单键和点击都完整执行按下/松开。
+- 一次只执行一个动作序列，避免修饰键与其他命令交错。
+- 不因重连自动重放动作；超时后结果不明确的点击/回车不得盲目重试。
+- 本次连接中记录近期命令 ID，避免相同 ID 被重复执行；重启后的保证边界写清楚。
+- 异常或取消时清队列并释放按键、鼠标按钮；启动后默认空闲，不自动打字。
+- 串口断开、USB 挂起和复位后的清理需实测；不要仅依赖桌面程序正常退出。
+- 鼠标第一版采用相对位移，位移数值不能直接当作屏幕像素。大位移需拆分到报告允许范围。
+- 明确 HID Report ID 在 TinyUSB API 与负载中的位置，不能直接照搬 BLE 发送封装。
+
+## 7. 最小开发顺序与验收
+
+### A. 枚举与通信
+
+构建可烧录 UF2。按住 BOOT 接入 Mac，按厂商说明进入下载模式，在 Finder 复制 UF2；正常重启后枚举 CDC 与 HID。
+
+验收：Mac 能识别接口；控制程序发现板子并通过 `ping` 收到带协议/固件版本的回执。设备发现按稳定身份选择，不能只选第一个 `/dev/cu.*`。只连接已确认属于 CU2 的板子。
+
+### B. 键盘
+
+在空白文本编辑器中验证英文、连续重复字符、大小写、Enter 换行、Command+V。
+
+验收：实际文本符合预期，没有重复字符、漏字或卡住的修饰键；断线重连不会重放输入。
+
+### C. 鼠标
+
+增加上下左右移动、左键点击和滚轮的显式测试入口。
+
+验收：实际指针按预期移动，可以点中无害测试控件并滚动；释放与取消正常。先不实现绝对坐标自动定位。
+
+### D. 文本流程与 Agent 集成
+
+USB 基本链路通过后再集成。目标 Mac 通过 `NSPasteboard` 写入中文，再通过 USB 板子发送 Command+V。截图确认输入框和文本后，才执行目标 App 对应的发送动作。
+
+Enter 是否发送取决于 App 设置；部分 App 使用 Command+Enter 或其他组合，不应硬编码为通用发送。
+
+最终验收需将“单元测试通过”“固件构建通过”“设备枚举”“真实键鼠输入”“App 结果确认”分别记录；无板子时只能完成软件与构建层验证。
+
+## 8. 中文与权限边界
+
+标准键盘报告传递按键，具体字符受目标端输入法和布局影响；不要直接把任意 CJK 字符转换成普通 HID 字符串发送。
+
+一种后续集成方式：
+
+```swift
+let pasteboard = NSPasteboard.general
+pasteboard.clearContents()
+let success = pasteboard.setString(text, forType: .string)
+```
+
+写剪贴板成功后发送 Command+V；不需要模拟 Command+C。若复制的是 App 中已选中的现有文字，Command+C 本身也可由 USB 板子执行。
+
+Agent 在目标 Mac 上截图需相应屏幕录制权限；若未来使用辅助功能 API 读取界面，也需对应权限。USB 输入链路不等于自动获得截图或界面读取权限。
+
+## 9. 2026-09-18 开发进度
+
+已实现（代码层，无硬件证据）：
+
+- `docs/cu2-protocol.md`：协议 v1 定稿（帧格式、指令、回执、错误码、执行语义、超时策略）。
+- `firmware/cu2-rp2040/`：`main.c`（主循环/队列/取消/TinyUSB 回调）、`usb_descriptors.c`（CDC+HID 复合，VID `0xCAFE` PID `0x4005`，序列号 = Flash 唯一 ID）、`tusb_config.h`、`cu2_protocol.c`（JSON 解析/回执/行缓冲/重复 ID）、`cu2_keys.c`（键名表）、`cu2_actions.c`（指令 → HID 报告步骤与时序）、`host-test/test_protocol.c`。HID 采用单接口双 Report ID（TinyUSB hid_composite 方式），Report ID 由 `tud_hid_*_report()` 第一个参数传入，不放在负载里。
+- `Sources/CU2Protocol`、`Sources/CU2Transport`、`Sources/cu2ctl`：见 README 表格。
+- `scripts/test-firmware-host.sh`、`scripts/build-firmware.sh`（Pico SDK 锁定 `2.1.1`，自动 clone 到 `work/pico-sdk`）。
+
+验证记录：
+- Swift Debug 编译通过，15 个 XCTest 通过。
+- 固件协议/动作模块主机单测通过（clang `-Wall -Wextra -Werror` + ASan/UBSan）。
+- 固件交叉编译通过：pico-sdk `2.1.1`（TinyUSB 子模块 `86ad6e5`）+ Arm GNU Toolchain 15.3.rel1（brew cask 需 sudo，改为 `pkgutil --expand-full` 解包到 `~/dev/toolchains/`），产物 `outputs/cu2_rp2040.uf2`，自有源码零警告。
+- **未完成**：UF2 烧录、设备枚举、真实键鼠输入、App 结果确认。板子与数据线到货情况未确认。
+
+下一步：烧录 → `cu2ctl ping` → §7 B/C。
+
+## 10. 下一位开发者接手指令
+
+在 `/Users/frankqin/dev/computeruse2` 实现 CU2 的 RP2040-Zero USB 原型；旧蓝牙原型保留原位，新 USB 项目不依赖它。先完成可复现固件构建、CDC+HID 复合设备、Swift 串口工具和显式键鼠测试入口。硬件到手后按 A→B→C 验证；暂不扩展中心服务、双机协调或完整 Agent 自动发送工作流。
+
+开始时确认：板子是否到货、是否为 RP2040-Zero、数据线是否支持传输、当前工程修改情况。不要默认硬件已连接，不要在真实聊天中自动发送测试消息。测试优先使用文本编辑器和无害本地界面。
