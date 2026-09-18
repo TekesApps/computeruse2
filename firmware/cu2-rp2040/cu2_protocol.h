@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 #define CU2_PROTO_VERSION 1
-#define CU2_FW_VERSION "0.1.0"
+#define CU2_FW_VERSION "0.2.0"
 
 #define CU2_LINE_MAX 1024   // 含换行
 #define CU2_ID_MAX 32
@@ -17,6 +17,7 @@
 #define CU2_MOVE_MAX 4096
 #define CU2_SCROLL_MAX 1024
 #define CU2_CLICK_MAX 3
+#define CU2_MOVE_STEP_DEFAULT 4   // 每报告最大位移；实测 macOS 在 ≤4 时指针接近 1:1，127 会触发最大加速
 #define CU2_QUEUE_DEPTH 8
 #define CU2_RECENT_IDS 32
 
@@ -56,6 +57,7 @@ typedef struct {
     uint8_t keys[CU2_TYPE_MAX][2];   // type: [modifier, keycode]
     uint8_t key_count;
     int16_t dx, dy;      // mouse_move / mouse_scroll
+    uint8_t step;        // mouse_move 每报告最大位移 1–127
     uint8_t button;      // mouse_click/down/up 位掩码
     uint8_t count;       // mouse_click
 } cu2_cmd_t;

@@ -86,7 +86,7 @@ public enum CommandBody: Equatable, Sendable {
 
     /// 固件侧预计耗时（毫秒），与 `cu2_actions.c` 的时序一致。
     public var estimatedMilliseconds: Int {
-        func chunks(_ dx: Int, _ dy: Int) -> Int { let m = max(abs(dx), abs(dy)); return m == 0 ? 0 : (m + 126) / 127 }
+        func chunks(_ dx: Int, _ dy: Int, step: Int = 4) -> Int { let m = max(abs(dx), abs(dy)); return m == 0 ? 0 : (m + step - 1) / step }
         switch self {
         case .ping: return 0
         case .key, .hotkey: return 40
@@ -95,7 +95,7 @@ public enum CommandBody: Equatable, Sendable {
         case .mouseClick(_, let count): return count * 70
         case .mouseDown: return 30
         case .mouseUp: return 40
-        case .mouseScroll(let dx, let dy): return chunks(dx, dy) * 8
+        case .mouseScroll(let dx, let dy): return chunks(dx, dy, step: 127) * 8
         case .releaseAll: return 60
         }
     }

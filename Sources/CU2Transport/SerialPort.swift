@@ -49,7 +49,8 @@ public final class SerialPort {
             }
         }
         if tcsetattr(fd, TCSANOW, &tio) == -1 { let e = errno; close(fd); throw SerialError.configureFailed(path, e) }
-        tcflush(fd, TCIOFLUSH)
+        // 只清输出；输入不能清——固件在 DTR 置位后立刻发 ready 事件，TCIFLUSH 会把它冲掉
+        tcflush(fd, TCOFLUSH)
     }
 
     deinit { closePort() }

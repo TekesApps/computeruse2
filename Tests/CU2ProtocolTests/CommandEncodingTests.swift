@@ -68,7 +68,7 @@ final class CommandEncodingTests: XCTestCase {
     func testEstimatedMillisecondsMatchesFirmwareTiming() {
         XCTAssertEqual(CommandBody.hotkey(.enter, modifiers: [.gui]).estimatedMilliseconds, 40)
         XCTAssertEqual(CommandBody.type(Array(repeating: KeyPress(modifier: 0, keycode: 4), count: 10)).estimatedMilliseconds, 240)
-        XCTAssertEqual(CommandBody.mouseMove(dx: 300, dy: -130).estimatedMilliseconds, 24)
+        XCTAssertEqual(CommandBody.mouseMove(dx: 300, dy: -130).estimatedMilliseconds, 600)
         XCTAssertEqual(CommandBody.mouseClick(.left, count: 2).estimatedMilliseconds, 140)
         XCTAssertEqual(CommandBody.ping.estimatedMilliseconds, 0)
     }

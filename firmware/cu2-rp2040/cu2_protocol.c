@@ -131,6 +131,7 @@ typedef struct {
     char key[JP_STR_MAX];   bool has_key;
     uint8_t modifiers;      bool has_modifiers; bool modifiers_bad;
     long dx, dy, count;     bool has_dx, has_dy, has_count;
+    long step;              bool has_step;
     char button[JP_STR_MAX]; bool has_button;
     bool has_keys, keys_bad;
 } fields_t;
@@ -221,6 +222,9 @@ cu2_err_t cu2_parse_line(const char *line, size_t len, cu2_cmd_t *out) {
             } else if (key_eq(k, "dy")) {
                 if (!jp_int(&j, &f.dy)) return CU2_ERR_BAD_JSON;
                 f.has_dy = true;
+            } else if (key_eq(k, "step")) {
+                if (!jp_int(&j, &f.step)) return CU2_ERR_BAD_JSON;
+                f.has_step = true;
             } else if (key_eq(k, "count")) {
                 if (!jp_int(&j, &f.count)) return CU2_ERR_BAD_JSON;
                 f.has_count = true;
@@ -260,6 +264,9 @@ cu2_err_t cu2_parse_line(const char *line, size_t len, cu2_cmd_t *out) {
         if (!f.has_dx && !f.has_dy) return CU2_ERR_BAD_ARG;
         if (f.dx < -CU2_MOVE_MAX || f.dx > CU2_MOVE_MAX || f.dy < -CU2_MOVE_MAX || f.dy > CU2_MOVE_MAX) return CU2_ERR_BAD_ARG;
         out->dx = (int16_t)f.dx; out->dy = (int16_t)f.dy;
+        long step = f.has_step ? f.step : CU2_MOVE_STEP_DEFAULT;
+        if (step < 1 || step > 127) return CU2_ERR_BAD_ARG;
+        out->step = (uint8_t)step;
     } else if (key_eq(f.op, "mouse_click") || key_eq(f.op, "mouse_down") || key_eq(f.op, "mouse_up")) {
         out->op = key_eq(f.op, "mouse_click") ? CU2_OP_MOUSE_CLICK
                 : key_eq(f.op, "mouse_down") ? CU2_OP_MOUSE_DOWN : CU2_OP_MOUSE_UP;

@@ -60,6 +60,8 @@ public final class CU2Tools {
                     let s = try withSession { s in try s.ping() }
                     lines.append("已连接：\(session!.connection.device.path)")
                     for (k, v) in s.sorted(by: { $0.key < $1.key }) { lines.append("  \(k): \(v)") }
+                    lines.append("  ready 事件：\(session!.readyEvent == nil ? "未收到" : "已收到")")
+                    if CU2Tools.keyboardAssistantRunning() { lines.append("注意：macOS「键盘设置助理」正在运行，可调用 cu2_keyboard_assistant 自动完成。") }
                     return ToolResult(text: lines.joined(separator: "\n"))
                 } catch {
                     lines.append("发现 \(cu2.count) 块 CU2 板子，但连接失败：\(error.localizedDescription)")
@@ -201,6 +203,23 @@ public final class CU2Tools {
                 return ToolResult(text: "已释放全部按键与鼠标按钮。")
             },
 
+            Tool(name: "cu2_keyboard_assistant",
+                 description: "macOS 第一次见到这块板子时可能弹出「键盘设置助理」，要求按左 Shift 右边和右 Shift 左边的键。本工具检测该助理是否在运行，在运行时才通过板子依次发送 Z 和 /，然后按 Enter 确认 ANSI 布局；不在运行时不发送任何按键。",
+                 inputSchema: Tool.schema([:])) { [self] _ in
+                guard CU2Tools.keyboardAssistantRunning() else { return ToolResult(text: "键盘设置助理没有在运行，未发送任何按键。") }
+                try withSession { s in
+                    try s.pressKey(KeyName("Z")!)
+                    Thread.sleep(forTimeInterval: 1.0)
+                    try s.pressKey(KeyName("SLASH")!)
+                    Thread.sleep(forTimeInterval: 1.5)
+                }
+                if CU2Tools.keyboardAssistantRunning() {
+                    try withSession { try $0.pressKey(.enter) }
+                    Thread.sleep(forTimeInterval: 1.0)
+                }
+                return ToolResult(text: CU2Tools.keyboardAssistantRunning() ? "已发送 Z、/、Enter，但助理仍在运行；请截图查看它现在要求什么。" : "已完成键盘识别，助理已关闭。")
+            },
+
             Tool(name: "cu2_screenshot",
                  description: "截取主屏幕并返回 PNG（默认缩放到宽 1440 以节省 token）。需要为运行本 MCP 的客户端授予「屏幕录制」权限；未授权时截图只有桌面壁纸没有窗口。用于每次输入前确认焦点、输入后确认结果。",
                  inputSchema: Tool.schema(["max_width": ["type": "integer", "description": "缩放后的最大宽度（点），默认 1440，0 为不缩放"]])) { args in
@@ -239,6 +258,10 @@ public final class CU2Tools {
         }
     }
 
+    static func keyboardAssistantRunning() -> Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.KeyboardSetupAssistant" }
+    }
+
     static func cursorPosition() -> CGPoint {
         CGEvent(source: nil)?.location ?? .zero
     }
@@ -257,7 +280,9 @@ public final class CU2Tools {
             let ux = max(-400, min(400, Int((ex / ratio).rounded())))
             let uy = max(-400, min(400, Int((ey / ratio).rounded())))
             if ux == 0 && uy == 0 { break }
-            try withSession { try $0.moveMouseSmooth(dx: ux, dy: uy) }
+            try withSession { s in
+                if s.firmwareChunksMouseMoves { try s.moveMouse(dx: ux, dy: uy) } else { try s.moveMouseSmooth(dx: ux, dy: uy) }
+            }
             Thread.sleep(forTimeInterval: 0.08)
             let q = CU2Tools.cursorPosition()
             let movedPx = hypot(q.x - p.x, q.y - p.y)

@@ -26,7 +26,9 @@ static void test_parse_ok(void) {
     CHECK(c.modifiers == 0x0A && c.keycode == 0x1D);
 
     CHECK(parse("{\"v\":1,\"id\":\"4\",\"op\":\"mouse_move\",\"dx\":20,\"dy\":-10}", &c) == CU2_OK);
-    CHECK(c.op == CU2_OP_MOUSE_MOVE && c.dx == 20 && c.dy == -10);
+    CHECK(c.op == CU2_OP_MOUSE_MOVE && c.dx == 20 && c.dy == -10 && c.step == CU2_MOVE_STEP_DEFAULT);
+    CHECK(parse("{\"v\":1,\"id\":\"4b\",\"op\":\"mouse_move\",\"dx\":20,\"dy\":0,\"step\":127}", &c) == CU2_OK);
+    CHECK(c.step == 127);
 
     CHECK(parse("{\"v\":1,\"id\":\"5\",\"op\":\"mouse_click\",\"button\":\"left\"}", &c) == CU2_OK);
     CHECK(c.op == CU2_OP_MOUSE_CLICK && c.button == CU2_BTN_LEFT && c.count == 1);
@@ -82,6 +84,8 @@ static void test_parse_errors(void) {
     CHECK(parse("{\"v\":1,\"id\":\"1\",\"op\":\"type\",\"keys\":[[256,4]]}", &c) == CU2_ERR_BAD_ARG);
     CHECK(parse("{\"v\":1,\"id\":\"1\",\"op\":\"mouse_move\"}", &c) == CU2_ERR_BAD_ARG);
     CHECK(parse("{\"v\":1,\"id\":\"1\",\"op\":\"mouse_move\",\"dx\":5000}", &c) == CU2_ERR_BAD_ARG);
+    CHECK(parse("{\"v\":1,\"id\":\"1\",\"op\":\"mouse_move\",\"dx\":5,\"step\":0}", &c) == CU2_ERR_BAD_ARG);
+    CHECK(parse("{\"v\":1,\"id\":\"1\",\"op\":\"mouse_move\",\"dx\":5,\"step\":128}", &c) == CU2_ERR_BAD_ARG);
     CHECK(parse("{\"v\":1,\"id\":\"1\",\"op\":\"mouse_click\"}", &c) == CU2_ERR_BAD_ARG);
     CHECK(parse("{\"v\":1,\"id\":\"1\",\"op\":\"mouse_click\",\"button\":\"x1\"}", &c) == CU2_ERR_BAD_ARG);
     CHECK(parse("{\"v\":1,\"id\":\"1\",\"op\":\"mouse_click\",\"button\":\"left\",\"count\":4}", &c) == CU2_ERR_BAD_ARG);
@@ -183,23 +187,28 @@ static void test_actions(void) {
     cu2_step_at(&c, 2, &st, &s); CHECK(s.keycode == 15);
     cu2_step_at(&c, 3, &st, &s); CHECK(s.keycode == 0);
 
-    // mouse_move: 大位移拆分，总和精确
+    // mouse_move: 默认每报告 ≤4 单位，总和精确
     parse("{\"v\":1,\"id\":\"3\",\"op\":\"mouse_move\",\"dx\":300,\"dy\":-130}", &c);
     unsigned n = cu2_step_count(&c);
-    CHECK(n == 3);
+    CHECK(n == 75);
     long sx = 0, sy = 0;
     for (unsigned i = 0; i < n; i++) {
         cu2_step_at(&c, i, &st, &s);
         CHECK(s.report_id == CU2_REPORT_ID_MOUSE && s.buttons == 0);
-        CHECK(s.x >= -127 && s.x <= 127 && s.y >= -127 && s.y <= 127);
+        CHECK(s.x >= -4 && s.x <= 4 && s.y >= -4 && s.y <= 4);
         sx += s.x; sy += s.y;
     }
     CHECK(sx == 300 && sy == -130);
 
+    // step=127 时退回大块拆分
+    parse("{\"v\":1,\"id\":\"3a\",\"op\":\"mouse_move\",\"dx\":300,\"dy\":-130,\"step\":127}", &c);
+    CHECK(cu2_step_count(&c) == 3);
+
     parse("{\"v\":1,\"id\":\"3b\",\"op\":\"mouse_move\",\"dx\":-4096,\"dy\":4096}", &c);
     n = cu2_step_count(&c);
     sx = sy = 0;
-    for (unsigned i = 0; i < n; i++) { cu2_step_at(&c, i, &st, &s); sx += s.x; sy += s.y; CHECK(s.x >= -127 && s.y <= 127); }
+    CHECK(n == 1024);
+    for (unsigned i = 0; i < n; i++) { cu2_step_at(&c, i, &st, &s); sx += s.x; sy += s.y; CHECK(s.x >= -4 && s.y <= 4); }
     CHECK(sx == -4096 && sy == 4096);
 
     // click ×2：按下/释放交替，结束后无按钮保持
@@ -215,7 +224,10 @@ static void test_actions(void) {
     parse("{\"v\":1,\"id\":\"5\",\"op\":\"mouse_down\",\"button\":\"left\"}", &c);
     cu2_step_at(&c, 0, &st, &s); CHECK(s.buttons == CU2_BTN_LEFT && st.held_buttons == CU2_BTN_LEFT);
     parse("{\"v\":1,\"id\":\"6\",\"op\":\"mouse_move\",\"dx\":10,\"dy\":0}", &c);
-    cu2_step_at(&c, 0, &st, &s); CHECK(s.buttons == CU2_BTN_LEFT && s.x == 10);
+    CHECK(cu2_step_count(&c) == 3);
+    cu2_step_at(&c, 0, &st, &s); CHECK(s.buttons == CU2_BTN_LEFT && s.x == 3);
+    cu2_step_at(&c, 1, &st, &s); CHECK(s.buttons == CU2_BTN_LEFT && s.x == 3);
+    cu2_step_at(&c, 2, &st, &s); CHECK(s.buttons == CU2_BTN_LEFT && s.x == 4);
     parse("{\"v\":1,\"id\":\"7\",\"op\":\"mouse_up\",\"button\":\"left\"}", &c);
     cu2_step_at(&c, 0, &st, &s); CHECK(s.buttons == 0 && st.held_buttons == 0);
 

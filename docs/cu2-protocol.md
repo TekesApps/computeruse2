@@ -9,7 +9,7 @@
 | 接口 | 用途 |
 |---|---|
 | CDC ACM（2 个接口：通信 + 数据） | 指令/回执串口，macOS 下出现为 `/dev/cu.usbmodem*` |
-| HID（1 个接口，2 个 Report ID） | Report ID 1 = 键盘（8 字节，Boot 兼容布局），Report ID 2 = 鼠标（相对位移） |
+| HID（1 个接口，2 个 Report ID） | Report ID 1 = 键盘（8 字节，Boot 兼容布局），Report ID 2 = 鼠标（相对位移）；`bCountryCode` = 33（US），避免 macOS 弹键盘设置助理 |
 
 | 字段 | 值 | 说明 |
 |---|---|---|
@@ -39,7 +39,7 @@
 | `key` | `key`（键名），可选 `modifiers`（修饰键名数组） | 按下修饰键+键，再全部释放 | |
 | `hotkey` | 同 `key`，`modifiers` 必填且非空 | 同上 | |
 | `type` | `keys`：`[[modifier, keycode], ...]` | 逐个按下/释放 | 1–64 项；`modifier` 0–255，`keycode` 1–231 |
-| `mouse_move` | `dx`、`dy` | 相对位移，自动拆成 ±127 报告 | 各 −4096…4096 |
+| `mouse_move` | `dx`、`dy`，可选 `step` | 相对位移，拆成每报告 ≤`step` 单位 | 各 −4096…4096；`step` 1–127，默认 4（实测 macOS 指针加速在 ≤4 时接近 1:1，127 会触发最大加速） |
 | `mouse_click` | `button`，可选 `count` | 按下/释放 `count` 次 | `count` 1–3，默认 1 |
 | `mouse_down` | `button` | 按住，直到 `mouse_up`/`release_all` | |
 | `mouse_up` | `button` | 释放 | |
@@ -66,9 +66,9 @@
 ```json
 {"v":1,"id":"7","status":"accepted"}
 {"v":1,"id":"7","status":"completed"}
-{"v":1,"id":"1","status":"completed","proto":1,"fw":"0.1.0","board":"waveshare_rp2040_zero","serial":"E6614C311B4A7A2B"}
+{"v":1,"id":"1","status":"completed","proto":1,"fw":"0.2.0","board":"waveshare_rp2040_zero","serial":"E6614C311B4A7A2B"}
 {"v":1,"id":"9","status":"error","code":"bad_arg","message":"unknown key name"}
-{"v":1,"event":"ready","proto":1,"fw":"0.1.0"}
+{"v":1,"event":"ready","proto":1,"fw":"0.2.0"}
 ```
 
 | status | 含义 |

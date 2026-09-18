@@ -279,7 +279,17 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 - **§7 C 通过（相对移动/点击/滚轮）**：`cu2_mouse_move` 前后读 CGEvent 光标坐标验证方向与叠加正确，滚轮回执正常。**发现指针加速问题**：固件按 127 单位/报告、8 ms 发送，等效速度触发 macOS 最大加速，实测单条 `dx=100` 走 1268 点；逐级测量 1→0、2→1、4→4、8→11、16→42、32→167、64→688 点。临时方案：`CU2Session.moveMouseSmooth` 每条指令 ≤4 单位，`cu2_mouse_move_to` 闭环改用它后 4–6 轮即可到 ±1 点。**固件待改**：`mouse_move` 拆分步长从 127 改为 ≤4（或加 `step` 参数），需重刷。未测：`release_all` 取消中途动作、断线重连不重放。
 - **§7 D 通过（真实 App 端到端）**：微信。(1) 用户告知对方后，`cu2_paste_text` + `cu2_key ENTER` 向朋友发送一条中文消息，截图确认气泡出现；(2) **全自主流程**：`cu2_mouse_move_to` 定位侧栏"文件传输助手" → 截图核对光标（`screencapture -C` 含光标）→ `cu2_click` → 截图确认切换 → 定位输入框 → 点击 → `cu2_paste_text`（含 emoji）→ `cu2_key ENTER` → 截图确认 14:08 消息出现。微信中 Enter 即发送（用户确认，其他 App 不可假设）。
 - 小问题：`SerialPort` 打开后 `tcflush` 把固件的 `ready` 事件冲掉了，不影响功能，待改为打开后读取并记录。
-- **未完成**：固件步长修改与重刷；`cu2_flash` 工具未在真机上跑过（本次用 `cp` 手动刷写，时序已验证：卷 1 秒消失、5 秒内重枚举，工具的 10 s / 15 s 等待足够）；`release_all` 取消与断线重连测试。
+### 2026-09-18 15:30：固件 0.2.0 重刷
+
+改动：(1) `mouse_move` 每报告拆分步长 127 → 默认 4，新增可选 `step` 参数 1–127；(2) HID 描述符 `bCountryCode` 0 → 33（US），手写展开 `TUD_HID_DESCRIPTOR`；(3) Mac 端 `SerialPort` 打开时只 `TCOFLUSH`，不再冲掉 `ready` 事件，`CU2Session.readyEvent` 记录之；(4) cu2-mcp 新增 `cu2_keyboard_assistant`（仅在 `com.apple.KeyboardSetupAssistant` 运行时发 Z、/、Enter），`cu2_mouse_move_to` 在 fw ≥ 0.2.0 时直接发单条 `mouse_move`。
+
+验证：
+- **`cu2_flash` 首次真机验证通过**：用户按住 BOOT + 点 RESET 进入 RPI-RP2 → 工具写入 → 卷消失 → 重枚举 → ping 回 `fw=0.2.0`，全程无需人工干预、无需再按 RESET。
+- 鼠标：单条 `dx=100` → 81 点，`dy=-300` → 245 点（比例 ≈ 0.8，此前 12.7×）。
+- `ioreg` 读到 IOHIDDevice `CountryCode = 33`，本机未再弹键盘设置助理。**"未见过本板的 Mac 第一次插不弹助理"仍待在另一台机器验证**（本机已记住该键盘，且 macOS 26 的记录位置不在 `com.apple.keyboardtype`）。
+- **`ready` 事件是否已能收到尚未验证**：串口被本会话的 cu2-mcp 进程独占（TIOCEXCL），`cu2ctl` 打不开；下个会话 `cu2_status` 会显示"ready 事件：已收到/未收到"。
+- 注意：同一时刻只能有一个控制端打开串口；MCP 服务器一旦连上板子会一直持有，此时 `cu2ctl` 报 Resource busy 是预期行为。
+- **未完成**：`release_all` 取消中途动作、断线重连不重放的实测。
 
 下一步：烧录（可直接用 `cu2_flash`）→ `cu2ctl ping` / `cu2_status` → §7 B/C → 用 cu2-mcp 在空白 TextEdit 做 `cu2_paste_text` 中文验证。
 

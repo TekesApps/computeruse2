@@ -2,11 +2,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-static unsigned chunks_for(int16_t dx, int16_t dy) {
+static unsigned chunks_for(int16_t dx, int16_t dy, unsigned step) {
     unsigned ax = (unsigned)abs(dx), ay = (unsigned)abs(dy);
     unsigned m = ax > ay ? ax : ay;
-    return m == 0 ? 0 : (m + 126) / 127;
+    return m == 0 ? 0 : (m + step - 1) / step;
 }
+
+static unsigned move_step(const cu2_cmd_t *cmd) { return cmd->step ? cmd->step : CU2_MOVE_STEP_DEFAULT; }
 
 // 第 i 块（共 n 块）在总量 total 上的增量，均匀分配且总和精确等于 total。
 static int8_t chunk_delta(int16_t total, unsigned i, unsigned n) {
@@ -20,11 +22,11 @@ unsigned cu2_step_count(const cu2_cmd_t *cmd) {
         case CU2_OP_PING: return 0;
         case CU2_OP_KEY: return 2;
         case CU2_OP_TYPE: return cmd->key_count * 2u;
-        case CU2_OP_MOUSE_MOVE: return chunks_for(cmd->dx, cmd->dy);
+        case CU2_OP_MOUSE_MOVE: return chunks_for(cmd->dx, cmd->dy, move_step(cmd));
         case CU2_OP_MOUSE_CLICK: return cmd->count * 2u;
         case CU2_OP_MOUSE_DOWN: return 1;
         case CU2_OP_MOUSE_UP: return 1;
-        case CU2_OP_MOUSE_SCROLL: return chunks_for(cmd->dx, cmd->dy);
+        case CU2_OP_MOUSE_SCROLL: return chunks_for(cmd->dx, cmd->dy, 127);
         case CU2_OP_RELEASE_ALL: return 2;
     }
     return 0;
@@ -58,7 +60,7 @@ void cu2_step_at(const cu2_cmd_t *cmd, unsigned idx, cu2_exec_state_t *st, cu2_s
             else kb(out, 0, 0, CU2_TYPE_RELEASE_MS);
             return;
         case CU2_OP_MOUSE_MOVE:
-            n = chunks_for(cmd->dx, cmd->dy);
+            n = chunks_for(cmd->dx, cmd->dy, move_step(cmd));
             mouse(out, st->held_buttons, chunk_delta(cmd->dx, idx, n), chunk_delta(cmd->dy, idx, n), 0, 0, CU2_MOUSE_STEP_MS);
             return;
         case CU2_OP_MOUSE_CLICK:
@@ -79,7 +81,7 @@ void cu2_step_at(const cu2_cmd_t *cmd, unsigned idx, cu2_exec_state_t *st, cu2_s
             mouse(out, st->held_buttons, 0, 0, 0, 0, CU2_CLICK_RELEASE_MS);
             return;
         case CU2_OP_MOUSE_SCROLL:
-            n = chunks_for(cmd->dx, cmd->dy);
+            n = chunks_for(cmd->dx, cmd->dy, 127);
             mouse(out, st->held_buttons, 0, 0, chunk_delta(cmd->dy, idx, n), chunk_delta(cmd->dx, idx, n), CU2_MOUSE_STEP_MS);
             return;
         case CU2_OP_RELEASE_ALL:

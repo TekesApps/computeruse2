@@ -64,8 +64,12 @@ static const uint8_t desc_configuration[] = {
     TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN, 0x00, 100),
     // CDC：接口号，字符串索引 4，通知 EP，通知包 8，OUT EP，IN EP，包 64
     TUD_CDC_DESCRIPTOR(ITF_NUM_CDC, 4, EPNUM_CDC_NOTIF, 8, EPNUM_CDC_OUT, EPNUM_CDC_IN, 64),
-    // HID：接口号，字符串索引 5，协议 none，报告描述符长度，IN EP，包 16，轮询 1ms
-    TUD_HID_DESCRIPTOR(ITF_NUM_HID, 5, HID_ITF_PROTOCOL_NONE, sizeof(desc_hid_report), EPNUM_HID, CFG_TUD_HID_EP_BUFSIZE, 1),
+    // HID：接口号，字符串索引 5，协议 none，报告描述符长度，IN EP，包 16，轮询 1ms。
+    // 展开自 TUD_HID_DESCRIPTOR，唯一改动是 bCountryCode = 33（US）：macOS 见到 0 会弹"键盘设置助理"
+    // 让用户按左右 Shift 旁的键识别布局；填 33 后按 ANSI 处理（待在未见过本板的 Mac 上验证）。
+    9, TUSB_DESC_INTERFACE, ITF_NUM_HID, 0, 1, TUSB_CLASS_HID, 0, HID_ITF_PROTOCOL_NONE, 5,
+    9, HID_DESC_TYPE_HID, U16_TO_U8S_LE(0x0111), HID_LOCAL_US, 1, HID_DESC_TYPE_REPORT, U16_TO_U8S_LE(sizeof(desc_hid_report)),
+    7, TUSB_DESC_ENDPOINT, EPNUM_HID, TUSB_XFER_INTERRUPT, U16_TO_U8S_LE(CFG_TUD_HID_EP_BUFSIZE), 1,
 };
 
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {

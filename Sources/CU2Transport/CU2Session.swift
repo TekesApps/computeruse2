@@ -5,6 +5,15 @@ import Foundation
 public final class CU2Session {
     public let connection: CU2Connection
     public private(set) var firmwareInfo: [String: String] = [:]
+    /// 打开串口时固件发出的 ready 事件（含 proto/fw）；nil 表示没收到（旧固件或时序问题）。
+    public internal(set) var readyEvent: Event?
+
+    /// 固件是否 ≥ 0.2.0（mouse_move 自带 ≤4 单位拆分）。
+    public var firmwareChunksMouseMoves: Bool {
+        guard let fw = firmwareInfo["fw"] else { return false }
+        let parts = fw.split(separator: ".").compactMap { Int($0) }
+        return parts.count >= 2 && (parts[0] > 0 || parts[1] >= 2)
+    }
     private var ids = CommandIDGenerator()
 
     public var log: ((String) -> Void)? {
@@ -35,7 +44,8 @@ public final class CU2Session {
         conn.log = log
         let session = CU2Session(connection: conn)
         // DTR 置位后固件会发 ready 事件；给它一点时间，同时清掉可能残留的旧数据
-        try conn.drain(for: 0.3)
+        let initial = try conn.drain(for: 0.3)
+        session.readyEvent = initial.compactMap { if case .event(let e) = $0, e.name == "ready" { return e } else { return nil } }.first
         try session.ping()
         return session
     }
