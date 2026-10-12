@@ -63,4 +63,14 @@ final class MousePathTests: XCTestCase {
         let pts = MousePath.waypoints(from: .zero, to: to, steps: 8, using: &rng)
         XCTAssertEqual(pts, [to])   // 距离 < 1，直接返回终点
     }
+
+    func testOnScreenCheckUsesHalfOpenBounds() {
+        let laptop = [CGRect(x: 0, y: 0, width: 1512, height: 982)]
+        XCTAssertTrue(CU2Tools.isOnScreen(CGPoint(x: 0, y: 0), laptop))
+        XCTAssertTrue(CU2Tools.isOnScreen(CGPoint(x: 1511, y: 981), laptop))
+        XCTAssertFalse(CU2Tools.isOnScreen(CGPoint(x: 1512, y: 500), laptop))
+        XCTAssertFalse(CU2Tools.isOnScreen(CGPoint(x: 1600, y: 900), laptop))   // 实测踩到的越界目标
+        let dual = laptop + [CGRect(x: 1512, y: -458, width: 2560, height: 1440)]
+        XCTAssertTrue(CU2Tools.isOnScreen(CGPoint(x: 1600, y: 900), dual))
+    }
 }

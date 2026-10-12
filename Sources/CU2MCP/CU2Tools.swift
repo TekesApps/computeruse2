@@ -264,6 +264,20 @@ public final class CU2Tools {
         }
     }
 
+    /// 各屏幕范围，换算为 CGEvent 使用的左上原点坐标系（主屏高度为翻转基准）。
+    static func screenBounds() -> [CGRect]? {
+        let screens = NSScreen.screens
+        guard let primaryHeight = screens.first?.frame.height else { return nil }
+        return screens.map { s in
+            CGRect(x: s.frame.minX, y: primaryHeight - s.frame.maxY, width: s.frame.width, height: s.frame.height)
+        }
+    }
+
+    static func isOnScreen(_ p: CGPoint, _ bounds: [CGRect]) -> Bool {
+        // maxX/maxY 处光标实际最多到 max-1，用半开区间
+        bounds.contains { p.x >= $0.minX && p.x < $0.maxX && p.y >= $0.minY && p.y < $0.maxY }
+    }
+
     static func keyboardAssistantRunning() -> Bool {
         NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.KeyboardSetupAssistant" }
     }
@@ -277,6 +291,11 @@ public final class CU2Tools {
     /// 曲线用于提高 hover 触发可靠性与移动真实度，不针对任何机器人检测。
     private func moveTo(x: Int, y: Int, tolerance: Int, curved: Bool, jitter: Double) throws -> ToolResult {
         let target = CGPoint(x: Double(x), y: Double(y))
+        // 目标必须落在某块屏幕内，否则系统会把光标钳在边缘，闭环永远到不了
+        if let bounds = CU2Tools.screenBounds(), !CU2Tools.isOnScreen(target, bounds) {
+            let desc = bounds.map { "(\(Int($0.minX)),\(Int($0.minY)))–(\(Int($0.maxX)),\(Int($0.maxY)))" }.joined(separator: "，")
+            return .error("目标 (\(x),\(y)) 不在任何屏幕内。当前屏幕范围（左上原点）：\(desc)。请用最新截图换算坐标。")
+        }
         let start = CU2Tools.cursorPosition()
         let dist = hypot(target.x - start.x, target.y - start.y)
 
@@ -298,8 +317,11 @@ public final class CU2Tools {
                 let p = CU2Tools.cursorPosition()
                 let ex = wp.x - p.x, ey = wp.y - p.y
                 if abs(ex) <= tol && abs(ey) <= tol { break }
-                let ux = max(-400, min(400, Int((ex / ratio).rounded())))
-                let uy = max(-400, min(400, Int((ey / ratio).rounded())))
+                // 按比例统一缩放到每轮最大 400 单位；两轴分别钳位会扭曲方向（实测直线模式因此斜走 45°、偏离 185 点）
+                var fx = ex / ratio, fy = ey / ratio
+                let m = max(abs(fx), abs(fy))
+                if m > 400 { fx *= 400 / m; fy *= 400 / m }
+                let ux = Int(fx.rounded()), uy = Int(fy.rounded())
                 if ux == 0 && uy == 0 { break }
                 try withSession { s in
                     if s.firmwareChunksMouseMoves { try s.moveMouse(dx: ux, dy: uy) } else { try s.moveMouseSmooth(dx: ux, dy: uy) }
