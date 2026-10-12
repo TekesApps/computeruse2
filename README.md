@@ -2,7 +2,7 @@
 
 使用 RP2040-Zero 无排针版和 USB-C 数据线，在同一台 Mac 上实现：控制程序 → USB CDC 指令 → 开发板 → USB HID 键盘/鼠标输入。
 
-本目录是 USB 方案的唯一项目根目录。交接入口：[docs/HANDOFF.md](docs/HANDOFF.md)。
+本目录是 USB 方案的唯一项目根目录。交接入口：[docs/HANDOFF.md](docs/HANDOFF.md)。给其他 Agent 的配置、权限与操作 Prompt：[docs/AGENT-PROMPT.md](docs/AGENT-PROMPT.md)。
 
 ## 当前可用（2026-09-18，固件 0.2.0，真机已验证）
 

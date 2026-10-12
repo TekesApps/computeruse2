@@ -316,3 +316,21 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 - **修复两个真机才暴露的问题**：(1) 闭环每轮对 x、y 分别钳到 ±400 会扭曲方向——直线模式第一段斜走 45°、偏离 185 点；改为按比例统一缩放。(2) 目标在屏幕外时光标被系统钳在边缘、闭环徒劳失败（本次只接了 1512×982 的笔记本屏，旧坐标 (1600,900) 越界）；现在先按 `NSScreen` 换算的左上原点范围检查，越界立即报错并给出屏幕范围。
 - 注意：显示器配置会变（外接 2560×1440 ↔ 笔记本 1512×982），坐标必须来自最新截图。
 - 曲线的定位是 hover 可靠性与移动真实度，不针对任何机器人检测；遇到人机验证应交给用户。
+
+### 2026-10-12 15:30：二次插板核对；当前助手会话无串口/屏幕权限（未做真机输入）
+
+用户报告"设备已插好，用微信复测"。本次只完成枚举层核对，**没有执行任何真机输入与截图**：
+
+**枚举层正常（与固件 0.2.0 预期一致）**
+- `ioreg -p IOUSB`：`CU2 RP2040-Zero HID Bridge`，`idVendor = 51966 (0xCAFE)`、`idProduct = 16389 (0x4005)`、序列号 `E66554A14BA16223`、`bDeviceClass = 239`、`kUSBCurrentConfiguration = 1`。
+- CDC：接口 `CU2 Control Port`（`bInterfaceClass/SubClass = 2/2`），`UsbExclusiveOwner = AppleUSBACMControl` → macOS 已认领，说明 `/dev/cu.*` 节点已生成（沙箱内无法确认具体名字）。
+- HID：键盘 `IOHIDDevice`（`PrimaryUsage = 6`、`CountryCode = 33`、`MaxInputReportSize = 9`、ReportID 1）与鼠标 event service（ReportID 2、`RelativePointer`、`HIDPointerButtonCount = 5`）均已匹配且 active。
+- 注意：CDC 被系统驱动认领 ≠ 串口空闲；是否有 cu2-mcp 正独占无法在本会话判断（见下）。
+
+**本会话（Tekes 内核工具，workspace 沙箱）实测无法到达设备与屏幕**
+- `open("/dev/cu.usbmodem101")` → `EPERM`；`/dev` 仅放开 `null`/`zero`/`urandom`，`readdir /dev` 被拒。
+- `screencapture` → `could not create image from display`；`NSScreen.screens` 为空；`CGEvent` 光标恒 `(0,0)`（编译好的 `work/sampler`、`work/screens` 即可复现）。
+- Apple Events 到其他 App 失败（`-10827` / `-1728`，无法连接 Finder/System Events）；`~`、`/Volumes` 不可读；`ps` 只能看到自身一个进程。
+- 结论：**无串口、无窗口服务器、无进程枚举 → 既不能发送 HID 输入，也不能截图核对**。本次微信端到端测试未执行，未产生真机输入证据；不要把"枚举正常"当作"微信流程通过"。
+
+**下一步**：真机测试需在有设备/屏幕权限的会话里做（Claude Code + cu2 MCP，见 §9 与 `docs/MCP-INSTALL.md`；或用户终端直接 `cu2ctl`）。软件层无需重建：`.build/release/cu2-mcp`（15:17:26）晚于所有源文件，MCP 注册路径指向它。
