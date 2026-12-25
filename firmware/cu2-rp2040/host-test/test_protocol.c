@@ -158,7 +158,7 @@ static void test_recent(void) {
     CHECK(!cu2_recent_contains(&r, "1"));
     cu2_recent_add(&r, "1");
     CHECK(cu2_recent_contains(&r, "1"));
-    char id[8];
+    char id[16];
     for (int i = 0; i < CU2_RECENT_IDS; i++) { snprintf(id, sizeof id, "x%d", i); cu2_recent_add(&r, id); }
     CHECK(!cu2_recent_contains(&r, "1"));   // 被挤出
     CHECK(cu2_recent_contains(&r, "x31"));
