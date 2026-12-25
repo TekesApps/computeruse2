@@ -8,14 +8,14 @@ CU2 是什么：一块刷了固件的 RP2040-Zero 通过 USB 插在本机上，�
 
 ## 1. 配置
 
-前提：macOS 13+，Xcode Command Line Tools（`swift --version` ≥ 6.0），项目在 `~/dev/computeruse2`，板子已刷固件（`cu2_status` 显示 `fw` 和 `proto: 1`）。
+前提：macOS 13+，Xcode Command Line Tools（`swift --version` ≥ 6.0），项目在 `<repo-dir>`，板子已刷固件（`cu2_status` 显示 `fw` 和 `proto: 1`）。
 
 ```bash
-cd ~/dev/computeruse2 && swift build -c release --product cu2-mcp
+cd <repo-dir> && swift build -c release --product cu2-mcp
 ```
 
 ```bash
-claude mcp add -s user cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp
+claude mcp add -s user cu2 -- "$(pwd)/.build/release/cu2-mcp"
 ```
 
 - `-s user`：所有目录的 Claude Code 会话都能用。
@@ -27,7 +27,7 @@ claude mcp add -s user cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp
 Claude Desktop（无 shell）：在 `~/Library/Application Support/Claude/claude_desktop_config.json` 的 `mcpServers` 里加：
 
 ```json
-"cu2": { "command": "/Users/<用户名>/dev/computeruse2/.build/release/cu2-mcp" }
+"cu2": { "command": "/path/to/computeruse2/.build/release/cu2-mcp" }
 ```
 
 **串口独占**：同一时刻只有一个进程能打开板子（`TIOCEXCL`）。每个 Claude Code 会话都会拉起自己的 `cu2-mcp`，但只在第一次调用 `cu2_*` 工具时才打开串口，之后一直持有。另一个会话报"连接失败 Resource busy"时，说明别的会话正在用；用 `pgrep -fl cu2-mcp` 查，关掉那个会话或让用户决定。不要随手 `pkill` 其他会话的进程。

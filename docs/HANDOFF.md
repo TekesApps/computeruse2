@@ -49,7 +49,7 @@ Agent 运行在目标 Mac 上：它观察屏幕、理解任务、决定动作；
 
 ## 4. 新项目位置、复用范围与已取得证据
 
-**USB 方案唯一项目根目录：`/Users/frankqin/dev/computeruse2`。**
+**USB 方案唯一项目根目录：本仓库根目录（`<repo-root>`）。**
 
 本文是主交接文档，位于新项目的 `docs/HANDOFF.md`。以后 USB 方案全部源码、固件、协议、脚本、测试、文档和输出均放在新项目内，不再往旧蓝牙项目中添加 USB 功能。
 
@@ -82,7 +82,7 @@ RP2040 固件、CDC+HID 复合描述符、串口通信、命令/回执协议、�
 ### 旧蓝牙工程与历史证据
 
 旧蓝牙工程目录（仅历史参考）：
-`/Users/frankqin/Documents/Codex/2026-09-16/you`
+`历史蓝牙原型目录（独立归档，非本仓库依赖）`
 
 现有工程为 Swift Package，产品名 `AgentKeyboard`，原生窗口使用 AppKit，蓝牙使用 CoreBluetooth：
 
@@ -230,8 +230,8 @@ cu2-mcp 是 stdio MCP 服务器，由客户端（Claude Code / Claude Desktop）
 **A. 让 Agent 自己装（Claude Code）**：用户把 README 贴给 Agent 或 Agent 在项目里读到，Agent 执行：
 
 ```sh
-cd ~/dev/computeruse2 && swift build -c release --product cu2-mcp
-claude mcp add cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp
+cd <repo-root> && swift build -c release --product cu2-mcp
+claude mcp add cu2 -- "$(pwd)/.build/release/cu2-mcp"
 ```
 
 用户在权限弹窗允许一次。**MCP 列表在会话启动时加载，注册后必须重启会话/客户端，当前会话里看不到新工具**——README 必须写明，否则 Agent 会误判安装失败。
@@ -266,18 +266,18 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 验证记录：
 - Swift Debug 编译通过，25 个 XCTest 通过（含 MCP 服务器协议测试、无板子时工具干净报错、内嵌 UF2 魔数校验）。
 - `cu2-mcp` release 二进制经 stdio 走通 initialize → tools/list → cu2_status（正确报未找到）→ cu2_mouse_position → cu2_screenshot（800 px 缩放，116 KB）。
-- **cu2 MCP 已在本机 Claude Code 注册**（2026-09-18，用户级：`claude mcp add -s user cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp`，写入 `~/.claude.json`），`claude mcp list` 显示 `✔ Connected`。注意二进制路径指向 `.build/release/`，改代码后需重新 `swift build -c release --product cu2-mcp`，MCP 进程在下次会话启动时才会用新二进制。新会话中调 `cu2_status` 可验证工具已加载。
+- **cu2 MCP 已在本机 Claude Code 注册**（2026-09-18，用户级：`claude mcp add -s user cu2 -- <repo-root>/.build/release/cu2-mcp`，写入 `~/.claude.json`），`claude mcp list` 显示 `✔ Connected`。注意二进制路径指向 `.build/release/`，改代码后需重新 `swift build -c release --product cu2-mcp`，MCP 进程在下次会话启动时才会用新二进制。新会话中调 `cu2_status` 可验证工具已加载。
 - **新会话验证通过**（2026-09-18）：在 `~` 目录用 `claude -p "调用 cu2_status…" --allowedTools mcp__cu2__cu2_status` 起全新会话，工具被加载并返回"未找到 CU2 板子 / 串口列表：/dev/cu.Bluetooth-Incoming-Port, /dev/cu.debug-console"。证明用户级注册对任意目录生效、MCP 进程可被拉起、串口枚举工作；只差硬件。工具在 Claude Code 内的名字是 `mcp__cu2__cu2_*`。
 - 固件协议/动作模块主机单测通过（clang `-Wall -Wextra -Werror` + ASan/UBSan）。
-- 固件交叉编译通过：pico-sdk `2.1.1`（TinyUSB 子模块 `86ad6e5`）+ Arm GNU Toolchain 15.3.rel1（brew cask 需 sudo，改为 `pkgutil --expand-full` 解包到 `~/dev/toolchains/`），产物 `outputs/cu2_rp2040.uf2`，自有源码零警告。
+- 固件交叉编译通过：pico-sdk `2.1.1`（TinyUSB 子模块 `86ad6e5`）+ Arm GNU Toolchain 15.3.rel1（brew cask 需 sudo，改为 `pkgutil --expand-full` 解包到 `$HOME/dev/toolchains/`），产物 `outputs/cu2_rp2040.uf2`，自有源码零警告。
 ### 2026-09-18 下午：硬件到货，真机验证
 
 板子为 Waveshare RP2040-Zero（`INFO_UF2.TXT`: UF2 Bootloader v3.0, Board-ID RPI-RP2），USB-C 数据线可用。
 
-- **§7 A 通过**：按住 BOOT 插入 → `cp outputs/cu2_rp2040.uf2 /Volumes/RPI-RP2/` → 卷 1 秒内消失 → 约 5 秒后枚举 `/dev/cu.usbmodem101`，`CAFE:4005`，厂商 `CU2`，序列号 `E66554A14BA16223`；`cu2ctl ping` 回 `accepted` + `completed{proto:1,fw:0.1.0,board:waveshare_rp2040_zero}`；`ioreg` 可见 IOHIDDevice "CU2 RP2040-Zero HID Bridge"。macOS 弹出 Keyboard Setup Assistant，用板子发 `Z`、`SLASH` 完成识别为 ANSI——这是第一次确认 HID 按键被系统接收。
+- **§7 A 通过**：按住 BOOT 插入 → `cp outputs/cu2_rp2040.uf2 /Volumes/RPI-RP2/` → 卷 1 秒内消失 → 约 5 秒后枚举 `/dev/cu.usbmodem101`，`CAFE:4005`，厂商 `CU2`，序列号 `<board-serial>`（16 位十六进制）；`cu2ctl ping` 回 `accepted` + `completed{proto:1,fw:0.1.0,board:waveshare_rp2040_zero}`；`ioreg` 可见 IOHIDDevice "CU2 RP2040-Zero HID Bridge"。macOS 弹出 Keyboard Setup Assistant，用板子发 `Z`、`SLASH` 完成识别为 ANSI——这是第一次确认 HID 按键被系统接收。
 - **§7 B 通过**：TextEdit 空文件，`cu2ctl type` 三行（大小写/数字/全部 ASCII 标点/连续 `bbb`）+ `key ENTER` + `hotkey GUI+S`，读回文件逐字正确。两个发现：(1) 用户输入法是简体拼音时 `aaa`→`啊啊啊`、`and`→`爱你的`、空格被选词吃掉——**`type` 前必须切到 ABC 布局**，已在 `CU2Transport/InputSource.swift` 用 TIS API 实现（`typeText` 默认切 ABC、打完恢复，无需权限）；(2) TextEdit 自动首字母大写把 `hello`→`Hello`，App 会改写输入，截图核对不可省。中文 + emoji 走 `pbcopy`（需 `LANG=en_US.UTF-8`，否则乱码）+ `hotkey GUI+V` 逐字正确。
 - **§7 C 通过（相对移动/点击/滚轮）**：`cu2_mouse_move` 前后读 CGEvent 光标坐标验证方向与叠加正确，滚轮回执正常。**发现指针加速问题**：固件按 127 单位/报告、8 ms 发送，等效速度触发 macOS 最大加速，实测单条 `dx=100` 走 1268 点；逐级测量 1→0、2→1、4→4、8→11、16→42、32→167、64→688 点。临时方案：`CU2Session.moveMouseSmooth` 每条指令 ≤4 单位，`cu2_mouse_move_to` 闭环改用它后 4–6 轮即可到 ±1 点。**固件待改**：`mouse_move` 拆分步长从 127 改为 ≤4（或加 `step` 参数），需重刷。未测：`release_all` 取消中途动作、断线重连不重放。
-- **§7 D 通过（真实 App 端到端）**：微信。(1) 用户告知对方后，`cu2_paste_text` + `cu2_key ENTER` 向朋友发送一条中文消息，截图确认气泡出现；(2) **全自主流程**：`cu2_mouse_move_to` 定位侧栏"文件传输助手" → 截图核对光标（`screencapture -C` 含光标）→ `cu2_click` → 截图确认切换 → 定位输入框 → 点击 → `cu2_paste_text`（含 emoji）→ `cu2_key ENTER` → 截图确认 14:08 消息出现。微信中 Enter 即发送（用户确认，其他 App 不可假设）。
+- **§7 D 通过（真实 App 端到端）**：微信。(1) 在用户确认后向测试对话发送一条中文消息，截图确认气泡出现；(2) **全自主流程**：`cu2_mouse_move_to` 定位侧栏"文件传输助手" → 截图核对光标（`screencapture -C` 含光标）→ `cu2_click` → 截图确认切换 → 定位输入框 → 点击 → `cu2_paste_text`（含 emoji）→ `cu2_key ENTER` → 截图确认 14:08 消息出现。微信中 Enter 即发送（用户确认，其他 App 不可假设）。
 - 小问题：`SerialPort` 打开后 `tcflush` 把固件的 `ready` 事件冲掉了，不影响功能，待改为打开后读取并记录。
 ### 2026-09-18 15:30：固件 0.2.0 重刷
 
@@ -304,7 +304,7 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 
 ## 11. 下一位开发者接手指令
 
-在 `/Users/frankqin/dev/computeruse2` 实现 CU2 的 RP2040-Zero USB 原型；旧蓝牙原型保留原位，新 USB 项目不依赖它。先完成可复现固件构建、CDC+HID 复合设备、Swift 串口工具和显式键鼠测试入口。硬件到手后按 A→B→C 验证；暂不扩展中心服务、双机协调或完整 Agent 自动发送工作流。
+在 `<repo-root>` 实现 CU2 的 RP2040-Zero USB 原型；旧蓝牙原型保留原位，新 USB 项目不依赖它。先完成可复现固件构建、CDC+HID 复合设备、Swift 串口工具和显式键鼠测试入口。硬件到手后按 A→B→C 验证；暂不扩展中心服务、双机协调或完整 Agent 自动发送工作流。
 
 开始时确认：板子是否到货、是否为 RP2040-Zero、数据线是否支持传输、当前工程修改情况。不要默认硬件已连接，不要在真实聊天中自动发送测试消息。测试优先使用文本编辑器和无害本地界面。
 
@@ -322,12 +322,12 @@ MCP 只给"手"，Agent 还需要"眼睛"和"定位"：
 用户报告"设备已插好，用微信复测"。本次只完成枚举层核对，**没有执行任何真机输入与截图**：
 
 **枚举层正常（与固件 0.2.0 预期一致）**
-- `ioreg -p IOUSB`：`CU2 RP2040-Zero HID Bridge`，`idVendor = 51966 (0xCAFE)`、`idProduct = 16389 (0x4005)`、序列号 `E66554A14BA16223`、`bDeviceClass = 239`、`kUSBCurrentConfiguration = 1`。
+- `ioreg -p IOUSB`：`CU2 RP2040-Zero HID Bridge`，`idVendor = 51966 (0xCAFE)`、`idProduct = 16389 (0x4005)`、序列号 `<board-serial>`（16 位十六进制）、`bDeviceClass = 239`、`kUSBCurrentConfiguration = 1`。
 - CDC：接口 `CU2 Control Port`（`bInterfaceClass/SubClass = 2/2`），`UsbExclusiveOwner = AppleUSBACMControl` → macOS 已认领，说明 `/dev/cu.*` 节点已生成（沙箱内无法确认具体名字）。
 - HID：键盘 `IOHIDDevice`（`PrimaryUsage = 6`、`CountryCode = 33`、`MaxInputReportSize = 9`、ReportID 1）与鼠标 event service（ReportID 2、`RelativePointer`、`HIDPointerButtonCount = 5`）均已匹配且 active。
 - 注意：CDC 被系统驱动认领 ≠ 串口空闲；是否有 cu2-mcp 正独占无法在本会话判断（见下）。
 
-**本会话（Tekes 内核工具，workspace 沙箱）实测无法到达设备与屏幕**
+**本会话（受限沙箱环境）实测无法到达设备与屏幕**
 - `open("/dev/cu.usbmodem101")` → `EPERM`；`/dev` 仅放开 `null`/`zero`/`urandom`，`readdir /dev` 被拒。
 - `screencapture` → `could not create image from display`；`NSScreen.screens` 为空；`CGEvent` 光标恒 `(0,0)`（编译好的 `work/sampler`、`work/screens` 即可复现）。
 - Apple Events 到其他 App 失败（`-10827` / `-1728`，无法连接 Finder/System Events）；`~`、`/Volumes` 不可读；`ps` 只能看到自身一个进程。

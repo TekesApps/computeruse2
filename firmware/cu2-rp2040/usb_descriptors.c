@@ -1,3 +1,7 @@
+// Derived from TinyUSB examples/device/hid_composite/src/usb_descriptors.c
+// Copyright (c) 2019 Ha Thach (tinyusb.org), MIT License.
+// See THIRD_PARTY_LICENSES.md for the full license text.
+//
 // USB 复合设备描述符：CDC ACM + HID（键盘 Report ID 1、鼠标 Report ID 2）。
 // 由 TinyUSB hid_composite 示例改造，去掉 MSC 等无关接口。
 #include "tusb.h"

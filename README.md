@@ -1,35 +1,205 @@
-# Computer Use 2（CU2）
+# Computer Use 2 (CU2)
 
-使用 RP2040-Zero 无排针版和 USB-C 数据线，在同一台 Mac 上实现：控制程序 → USB CDC 指令 → 开发板 → USB HID 键盘/鼠标输入。
+English | [简体中文](README.zh-CN.md)
 
-本目录是 USB 方案的唯一项目根目录。交接入口：[docs/HANDOFF.md](docs/HANDOFF.md)。给其他 Agent 的配置、权限与操作 Prompt：[docs/AGENT-PROMPT.md](docs/AGENT-PROMPT.md)。
+[![CI](https://github.com/TekesApps/computeruse2/actions/workflows/ci.yml/badge.svg)](https://github.com/TekesApps/computeruse2/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-lightgrey.svg)](Package.swift)
 
-## 当前可用（2026-09-18，固件 0.2.0，真机已验证）
+**Computer Use 2 (CU2)** is a hardware USB HID keyboard and mouse bridge for macOS, built around a single **Waveshare RP2040-Zero** board, a data-capable USB-C cable, and a Swift CLI + stdio MCP server (`cu2-mcp`).
 
-| 层 | 内容 | 验证状态 |
-|---|---|---|
-| `docs/cu2-protocol.md` | 换行分隔 JSON 指令/回执协议 v1 | 两端实现依此编写 |
-| `firmware/cu2-rp2040/` | Pico SDK + TinyUSB 固件 **v0.2.0**：CDC ACM + HID（键盘 RID1 / 鼠标 RID2），指令队列、重复 ID、取消/释放、`bCountryCode=33`、`mouse_move` 每报告 ≤4 单位（可选 `step`） | 协议/动作模块 clang 单测通过；交叉编译通过（pico-sdk 2.1.1 + Arm GNU 15.3.rel1，UF2 77 KB）；**真机烧录、枚举、ping 通过（fw 0.2.0）** |
-| `Sources/HIDKeyboard` | 从蓝牙实验复制的 US 布局按键编码 | 3 个 XCTest 通过 |
-| `Sources/CU2Protocol` | 指令模型/编码、回执解析、行帧、ID 生成、逐字节奏 | XCTest 通过 |
-| `Sources/CU2Transport` | IOKit 串口发现（按 VID/PID/厂商/序列号）、POSIX 串口（TIOCEXCL 独占）、同步请求/回执、超时不重试、`type` 前自动切 ABC 输入源、ready 事件 | XCTest 通过；**真机通信通过** |
-| `Sources/cu2ctl` | 显式键鼠测试 CLI：list / ping / type / key / hotkey / move / click / down / up / scroll / release / raw / demo-mouse | 真机键盘/鼠标/快捷键均验证 |
-| `Sources/CU2MCP` + `Sources/cu2-mcp` | stdio MCP 服务器（手写 JSON-RPC，无外部依赖）；14 个 `cu2_*` 工具（含 `cu2_flash`、`cu2_keyboard_assistant`）；内嵌 UF2 刷写；剪贴板粘贴；截图；光标读取与闭环定位 | 真机走通：`cu2_flash` 刷写、`cu2_status`（ready 已收到）、键鼠、闭环定位、微信端到端 |
+Because the board enumerates as a standard USB composite device (**CDC ACM serial + HID keyboard + HID mouse**), keystrokes and pointer actions are delivered as real hardware USB HID input — requiring **zero** macOS Accessibility or Input Monitoring permissions.
 
-全套 25 个 XCTest 通过（插板时 1 个无硬件路径测试自动跳过）。真机验证详情见 [docs/HANDOFF.md](docs/HANDOFF.md) §10。
+> Computer Use 2 is an independent open-source project by TekesApps and is not affiliated with or endorsed by Anthropic, Apple, Raspberry Pi, or Waveshare.
+>
+> Looking for a pure-software macOS MCP server using Accessibility and ScreenCaptureKit instead? See [TekesApps/TekesComputerUse](https://github.com/TekesApps/TekesComputerUse).
 
-```sh
-cd /Users/frankqin/dev/computeruse2
-swift test                          # Swift 单测
-sh scripts/test-firmware-host.sh    # 固件协议模块主机单测（clang + ASan/UBSan）
-sh scripts/build-firmware.sh        # 需 cmake + arm-none-eabi-gcc（见脚本头部）；产出 outputs/cu2_rp2040.uf2
-swift run cu2ctl list               # 列出串口并标出 CU2 板子
-swift run cu2ctl --delay 3 type "hello"   # 3 秒内把焦点切到空白文本编辑器
-swift build -c release --product cu2-mcp && claude mcp add -s user cu2 -- $PWD/.build/release/cu2-mcp   # 见 docs/MCP-INSTALL.md
+## Architecture
+
+```text
+Same target Mac
+┌──────────────────────────────────────────────────────────┐
+│ Agent / MCP Host (e.g. Claude Code / Claude Desktop)     │
+│   └─ cu2-mcp (stdio JSON-RPC) or cu2ctl (CLI)            │
+│        ├─ Screen capture (Screen Recording permission)   │
+│        ├─ Clipboard API (arbitrary Unicode / CJK text)   │
+│        └─ USB CDC serial (newline-delimited JSON v1)     │
+│                     │                                    │
+│                     │ single USB-C data cable            │
+│                     ▼                                    │
+│           Waveshare RP2040-Zero (fw v0.2.0)              │
+│           CDC command parser → queue → USB HID reports   │
+│                     │                                    │
+│                     ▼                                    │
+│           macOS HID stack → active target app            │
+└──────────────────────────────────────────────────────────┘
 ```
 
-烧录固件：按住板子 BOOT 键插入 USB（出现 RPI-RP2 卷）后调用 `cu2_flash`，或手动把 `outputs/cu2_rp2040.uf2` 拷入该卷。已刷过的板子以后直接插即可，无需再进 BOOT 模式。
+## Requirements
 
-唯一剩余待办：换一台未见过本板的 Mac，确认 `bCountryCode=33` 后不再弹「键盘设置助理」。AppKit 测试 GUI 视需要再定。
+- **Hardware**:
+  - 1 × [Waveshare RP2040-Zero](https://www.waveshare.com/product/rp2040-zero.htm) (no headers required — do **not** use RP2040-PiZero)
+  - 1 × **data-capable** USB-C to USB-C cable (charge-only cables will not work)
+- **Software**:
+  - macOS 13 or later
+  - Xcode Command Line Tools with Swift 6.0+ (`swift --version`)
 
-目录安排：Sources/ 为 Swift 源码，Tests/ 为测试，firmware/ 为板端工程，scripts/ 为构建/烧录脚本，docs/ 为协议和交接资料，outputs/ 为构建交付物，work/ 为临时文件。后两者按需创建。
+## Quick Start
+
+### 1. Build `cu2-mcp` (and optionally `cu2ctl`)
+
+```sh
+git clone https://github.com/TekesApps/computeruse2.git
+cd computeruse2
+swift build -c release --product cu2-mcp
+swift build -c release --product cu2ctl   # optional CLI test tool
+```
+
+### 2. Register with your MCP client
+
+**Claude Code CLI:**
+
+```sh
+claude mcp add -s user cu2 -- "$(pwd)/.build/release/cu2-mcp"
+```
+
+**Claude Desktop** (`~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "cu2": {
+      "command": "/absolute/path/to/computeruse2/.build/release/cu2-mcp"
+    }
+  }
+}
+```
+
+> **Restart your session/client after registering.** MCP tool lists are loaded at session startup. In a new session, call `cu2_status` to confirm the server is loaded.
+
+### 3. Flash the RP2040-Zero firmware
+
+Only required for a bare board or when upgrading firmware:
+
+1. Hold the **BOOT** button on the RP2040-Zero while plugging it into your Mac (or hold BOOT and tap RESET while plugged in), then release. Finder mounts the `RPI-RP2` volume.
+2. Call the `cu2_flash` MCP tool (which writes the embedded `cu2_rp2040.uf2`, waits for reboot and re-enumeration, and verifies with `ping`), **or** manually copy `cu2_rp2040.uf2` (from the [v0.2.0 Release](https://github.com/TekesApps/computeruse2/releases/tag/v0.2.0) or `Sources/CU2MCP/Resources/cu2_rp2040.uf2`) to `/Volumes/RPI-RP2`.
+
+Once flashed, plug the board in normally — no Finder volume or UI appears. That is expected.
+
+## MCP Tools (14)
+
+`cu2-mcp` is a zero-dependency stdio JSON-RPC 2.0 server exposing 14 tools:
+
+| Tool | Description |
+|---|---|
+| `cu2_status` | Show serial path, USB identity, firmware/protocol versions, `ready` event state, and Keyboard Setup Assistant status |
+| `cu2_flash` | Flash the embedded `cu2_rp2040.uf2` to `/Volumes/RPI-RP2`, wait for re-enumeration, and verify with `ping` |
+| `cu2_type` | Type ASCII text via USB HID keyboard (US layout); auto-switches IME to ABC/US and restores afterward; optional `chars_per_second` pacing |
+| `cu2_paste_text` | Paste arbitrary Unicode (including CJK & emoji) via `NSPasteboard` + `Command+V`; optional `chars_per_second` chunked pacing |
+| `cu2_key` | Press and release a key with optional modifiers (`GUI` = Command, `ALT` = Option) |
+| `cu2_hotkey` | Send a modifier combination such as `GUI+V` or `GUI+SHIFT+Z` |
+| `cu2_mouse_position` | Read current cursor position in screen points (top-left origin) |
+| `cu2_mouse_move` | Send relative HID mouse movement (`-4096…4096`, firmware defaults to `step=4` units/report) |
+| `cu2_mouse_move_to` | Move cursor to screen coordinates `(x, y)` using a cubic Bézier curve with easing, jitter, off-screen check, and closed-loop correction (`straight: true` for straight line) |
+| `cu2_click` | Click `left`/`right`/`middle` (1–3 times) at the current cursor position |
+| `cu2_scroll` | Scroll vertically/horizontally (`dy` positive = up) |
+| `cu2_release_all` | Release all keys and mouse buttons and clear the firmware command queue |
+| `cu2_keyboard_assistant` | If macOS `KeyboardSetupAssistant` is running, sends `Z`, `/`, and `Enter` to select ANSI layout (no-op otherwise) |
+| `cu2_screenshot` | Capture the main display via `screencapture` (default scaled width `1440`) and return PNG + coordinate scale factor |
+
+**Environment variables for `cu2-mcp`:**
+
+- `CU2_SERIAL=<serial>` — Select a specific board when multiple CU2 boards are connected.
+- `CU2_UF2=/path/to/cu2_rp2040.uf2` — Override the embedded firmware used by `cu2_flash`.
+
+## `cu2ctl` CLI
+
+For direct hardware testing without an MCP host:
+
+```sh
+swift run cu2ctl list                      # List serial ports and highlight CU2 boards
+swift run cu2ctl ping                      # Connect and print firmware/protocol info
+swift run cu2ctl --delay 3 type "hello"    # Wait 3 s for focus in a blank TextEdit window
+swift run cu2ctl hotkey GUI+V              # Send Command+V
+swift run cu2ctl demo-mouse                # Move in a square and return
+swift run cu2ctl release                   # Release all keys/buttons and clear queue
+```
+
+## Permissions, Safety & Caveats
+
+| Capability | macOS Permission Required | Notes |
+|---|---|---|
+| Keyboard & mouse input (via RP2040) | **None** | Standard USB HID device; no Accessibility or Input Monitoring needed |
+| Read cursor position (`CGEvent`) | None | |
+| Switch input source (TIS API) | None | Automatically switches to ABC/US around `cu2_type` |
+| Clipboard write (`cu2_paste_text`) | None | **Overwrites** the current clipboard |
+| Screenshots (`cu2_screenshot`) | **Screen Recording** | Grant to the host app launching `cu2-mcp` (Terminal, iTerm, Claude Desktop, etc.) |
+
+Key operational notes:
+
+- **`completed` does not mean the app acted.** It only means all HID reports (including release) were accepted by the USB endpoint. Always verify state via screenshot.
+- **Exclusive serial access (`TIOCEXCL`).** Only one process can open the board at a time; each MCP session keeps the port open after its first tool call. If another session reports `Resource busy`, check `pgrep -fl cu2-mcp`.
+- **Keyboard Setup Assistant (`bCountryCode = 33`).** Firmware v0.2.0 advertises US ANSI layout (`bCountryCode = 33`); first-plug verification on a brand-new Mac that has never seen this board is still pending.
+- **No blind retries.** On timeout or ambiguous completion, inspect the screen instead of re-sending clicks or `Enter`.
+- **Safety boundary.** CU2 is built for authorized automation on your own machine. It is **not** intended for bypassing CAPTCHAs or anti-bot checks. See [SECURITY.md](SECURITY.md).
+
+## Building Firmware from Source
+
+The embedded image at `Sources/CU2MCP/Resources/cu2_rp2040.uf2` is firmware `v0.2.0` (`proto: 1`):
+
+- **SHA-256**: `062d6f06b1ad76e8313ff79c0a131346ef02f8a5560178d7c54e00d1a696bb87`
+- **Build inputs**: Raspberry Pi Pico SDK `2.1.1` (TinyUSB `86ad6e5`) + Arm GNU Toolchain `15.3.rel1`
+
+To run host unit tests (no cross-compiler required) or rebuild the UF2 from source:
+
+```sh
+sh scripts/test-firmware-host.sh    # clang/cc + ASan/UBSan protocol & action tests
+sh scripts/build-firmware.sh        # requires cmake + arm-none-eabi-gcc (outputs outputs/cu2_rp2040.uf2)
+```
+
+> **USB VID/PID notice**: The firmware uses `0xCAFE:0x4005` (TinyUSB's unregistered development/prototype VID/PID). Commercial hardware redistributions must obtain their own registered VID/PID. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+## Verification Status (Firmware `v0.2.0`)
+
+| Layer | Status |
+|---|---|
+| Swift tests (`swift test`) | 31 XCTest cases passing (HID encoding, protocol, discovery, MCP server, mouse path) |
+| Firmware host tests (`scripts/test-firmware-host.sh`) | Passing with `-Wall -Wextra -Werror` and ASan/UBSan |
+| Firmware cross-compilation (`scripts/build-firmware.sh`) | Passing (Pico SDK `2.1.1`, UF2 77,824 bytes) |
+| Hardware enumeration & `ping` | Verified on Waveshare RP2040-Zero (`fw=0.2.0`, `proto=1`, `ready` event received) |
+| `cu2_flash` end-to-end | Verified (`RPI-RP2` write → reboot → re-enumerate → `ping`) |
+| Keyboard / clipboard / IME | Verified in blank TextEdit (ASCII, repeats, modifiers, CJK + emoji paste, ABC switch) |
+| Mouse / cancellation / disconnect | Verified (curve & straight `move_to`, `step=4`, `release_all` cancel, DTR-drop auto-release, no replay) |
+| Fresh-Mac Keyboard Setup Assistant check | Pending verification on a Mac that has never seen the board |
+
+Detailed logs and history live in [docs/HANDOFF.md](docs/HANDOFF.md).
+
+## Project Layout & Docs
+
+- `Sources/HIDKeyboard/` — US-layout HID keyboard report encoding
+- `Sources/CU2Protocol/` — Protocol v1 constants, command encoding, response/event parsing
+- `Sources/CU2Transport/` — IOKit USB discovery, exclusive POSIX serial port, session & input source helpers
+- `Sources/CU2MCP/` + `Sources/cu2-mcp/` — Zero-dependency stdio MCP server and 14 `cu2_*` tools (embeds `cu2_rp2040.uf2`)
+- `Sources/cu2ctl/` — Direct CLI test tool
+- `firmware/cu2-rp2040/` — RP2040-Zero C firmware (Pico SDK + TinyUSB) and C host tests
+- `Tests/` — XCTest suites (`HIDKeyboardTests`, `CU2ProtocolTests`, `CU2MCPTests`)
+- `scripts/` — `test-firmware-host.sh` and `build-firmware.sh`
+
+Documentation (in Chinese):
+- [docs/cu2-protocol.md](docs/cu2-protocol.md) — Serial JSON protocol v1 specification
+- [docs/MCP-INSTALL.md](docs/MCP-INSTALL.md) — Agent-friendly MCP installation guide
+- [docs/AGENT-PROMPT.md](docs/AGENT-PROMPT.md) — Setup, permissions, and safety prompt for agents
+- [docs/HANDOFF.md](docs/HANDOFF.md) — Design history, architecture rationale, and hardware verification log
+
+## Contributing & Security
+
+- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- [SECURITY.md](SECURITY.md)
+- [CHANGELOG.md](CHANGELOG.md)
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
+
+Third-party attributions and full license texts for Raspberry Pi Pico SDK, TinyUSB, and Arm GNU Toolchain runtime libraries are provided in [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

@@ -5,21 +5,21 @@
 ## 0. 前提
 
 - macOS 13+，已安装 Xcode Command Line Tools（`swift --version` 能输出版本）。
-- 项目在 `~/dev/computeruse2`。不在的话先问用户，不要猜。
+- 项目已克隆到本地（`<repo-dir>`，例如 `git clone https://github.com/TekesApps/computeruse2.git`）。不在的话先问用户，不要猜。
 - 板子（Waveshare RP2040-Zero）此时**可以不插**；安装不依赖硬件。
 
 ## 1. 编译
 
 ```bash
-cd ~/dev/computeruse2 && swift build -c release --product cu2-mcp
+cd <repo-dir> && swift build -c release --product cu2-mcp
 ```
 
-成功标志：最后一行 `Build complete!`，并且 `~/dev/computeruse2/.build/release/cu2-mcp` 存在。
+成功标志：最后一行 `Build complete!`，并且 `<repo-dir>/.build/release/cu2-mcp` 存在。
 
 ## 2. 注册 MCP
 
 ```bash
-claude mcp add -s user cu2 -- ~/dev/computeruse2/.build/release/cu2-mcp
+claude mcp add -s user cu2 -- "$(pwd)/.build/release/cu2-mcp"
 ```
 
 `-s user` 注册到用户级（写入 `~/.claude.json`），任何目录的 Claude Code 会话都能用；去掉它则只对当前项目生效。用户会看到一次权限弹窗，需要用户点允许。
@@ -53,7 +53,7 @@ claude mcp list
 
 正常插入（不按 BOOT）的板子不会弹 Finder、没有任何窗口，这是对的。
 
-工具一览：`cu2_status` `cu2_flash` `cu2_type` `cu2_paste_text` `cu2_key` `cu2_hotkey` `cu2_mouse_position` `cu2_mouse_move` `cu2_mouse_move_to`（实验性闭环定位） `cu2_click` `cu2_scroll` `cu2_release_all` `cu2_screenshot`。服务器的 `instructions` 里已写明使用约束，客户端会把它交给 Agent。
+工具一览：`cu2_status` `cu2_flash` `cu2_type` `cu2_paste_text` `cu2_key` `cu2_hotkey` `cu2_mouse_position` `cu2_mouse_move` `cu2_mouse_move_to`（曲线闭环定位） `cu2_click` `cu2_scroll` `cu2_release_all` `cu2_keyboard_assistant` `cu2_screenshot`。服务器的 `instructions` 里已写明使用约束，客户端会把它交给 Agent。
 
 截图需要**屏幕录制**权限：系统设置 → 隐私与安全性 → 屏幕录制，给运行 MCP 的客户端（Claude Code 所在的终端 / Claude Desktop）打开。未授权时截图只有壁纸没有窗口。
 
@@ -67,7 +67,7 @@ claude mcp list
 
 ```json
 "cu2": {
-  "command": "/Users/<用户名>/dev/computeruse2/.build/release/cu2-mcp"
+  "command": "/path/to/computeruse2/.build/release/cu2-mcp"
 }
 ```
 

@@ -21,6 +21,8 @@
 
 控制端只连接 VID/PID/Manufacturer 均匹配的串口，并且必须先 `ping` 收到 `proto:1` 回执后才允许发送动作。
 
+> 注：`0xCAFE:0x4005` 是 TinyUSB 未注册的开发/原型 VID/PID；若用于商业量产或对外分发硬件，请自行申请并更换为已注册的 VID/PID（详见 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)）。
+
 ## 2. 帧格式
 
 - 双向均为 **换行分隔（`\n`）的 UTF-8 JSON 对象**，一行一条消息。`\r` 忽略。

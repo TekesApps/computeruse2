@@ -5,7 +5,7 @@ import Foundation
 
 /// CU2 工具集：懒连接板子，串口出错时丢弃连接下次重开。
 public final class CU2Tools {
-    public static let version = "0.1.0"
+    public static let version = "0.2.0"
 
     private var session: CU2Session?
     private let preferredSerial: String?

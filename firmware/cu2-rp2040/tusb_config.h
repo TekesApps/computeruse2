@@ -1,3 +1,7 @@
+// Derived from TinyUSB examples/device/hid_composite/src/tusb_config.h
+// Copyright (c) 2019 Ha Thach (tinyusb.org), MIT License.
+// See THIRD_PARTY_LICENSES.md for the full license text.
+//
 // TinyUSB 设备配置：CDC ACM + HID（键盘/鼠标 Report ID 复用同一接口）。
 // 不启用 pico_stdio_usb，USB 栈完全由本固件的描述符与主循环管理。
 #ifndef _TUSB_CONFIG_H_

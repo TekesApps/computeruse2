@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check Swift toolchain
+        run: |
+          swift --version
+          version=$(swift --version 2>&1 | sed -n 's/.*Swift version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1)
+          major=${version%%.*}
+          if [ -z "$version" ] || [ "$major" -lt 6 ]; then
+            echo "Swift 6.0 or later is required (found: ${version:-unknown})" >&2
+            exit 1
+          fi
+      - name: Build (Debug)
+        run: swift build
+      - name: Run Swift tests
+        run: swift test
+      - name: Run firmware host tests
+        run: sh scripts/test-firmware-host.sh
+      - name: Build release binaries
+        run: swift build -c release --product cu2-mcp && swift build -c release --product cu2ctl
+      - name: MCP stdio smoke test
+        run: |
+          out=$(printf '%s\n%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+            | .build/release/cu2-mcp)
+          printf '%s\n' "$out" | grep -q '"name":"cu2-mcp"'
+          printf '%s\n' "$out" | grep -q '"version":"0.2.0"'
+          printf '%s\n' "$out" | grep -q '"cu2_keyboard_assistant"'
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install toolchain and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            gcc-arm-none-eabi \
+            libnewlib-arm-none-eabi \
+            libstdc++-arm-none-eabi-newlib \
+            build-essential \
+            pkg-config \
+            libusb-1.0-0-dev \
+            python3
+      - name: Run firmware host tests
+        run: sh scripts/test-firmware-host.sh
+      - name: Build RP2040-Zero firmware
+        run: sh scripts/build-firmware.sh
+      - name: Verify UF2 output
+        run: |
+          test -s outputs/cu2_rp2040.uf2
+          magic=$(od -An -tx1 -N4 outputs/cu2_rp2040.uf2 | tr -d ' \n')
+          test "$magic" = "5546320a"
+          shasum -a 256 outputs/cu2_rp2040.uf2

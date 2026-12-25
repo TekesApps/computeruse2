@@ -4,3 +4,15 @@
 work/
 outputs/
 firmware/**/build/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+.vscode/
+.idea/
+compile_commands.json
+.env
+.env.*
+*.log
+*.swp
+*~
